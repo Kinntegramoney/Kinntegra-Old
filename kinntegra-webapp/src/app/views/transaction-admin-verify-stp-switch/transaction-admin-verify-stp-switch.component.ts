@@ -79,7 +79,7 @@ export class TransactionAdminVerifyStpSwitchComponent implements OnInit, OnChang
             this.appErrors.push({ Title: 'This trade has been cancelled by the sub broker and can no longer be approved.' });
             const modalRef = this.modalService.open(AlertDialogComponent);
             modalRef.componentInstance.data = this.appErrors;
-            modalRef.result.then(() => this.router.navigate(['/admin-verify']), () => this.router.navigate(['/admin-verify']));
+            modalRef.result.then(() => this.router.navigate(['/notifications']), () => this.router.navigate(['/notifications']));
             return;
           }
           this.clientTransactionDetails = result.Data;

@@ -797,3 +797,10 @@ PENDING user visual check (auth screens, agent can't log in): Sell By column + s
 - User action pending: click "Start authentication" in admin.google.com → Apps → Gmail → Authenticate email so Google actually starts signing outgoing mail with DKIM.
 - Expected improvement: immediate benefit from SPF/DMARC; full inbox placement after DKIM active + ~24-48h reputation catch-up.
 - Optional next step: tighten `_dmarc` from `p=none` to `p=quarantine` after a week of clean RUA reports.
+
+
+## 2026-02 — Cancel-guard redirect target updated (LIVE)
+- Change: When superadmin opens a trade that sub broker already cancelled, after clicking OK on the alert modal, redirect target changed from `/admin-verify` (approval list) → `/notifications` (notifications page).
+- Files touched (6 admin-verify components): transaction-admin-verify, -sip, -sell, -intra-switch, -stp-switch, -stp-cancel — both then/error handlers of modalRef.result now navigate to /notifications.
+- Frontend rebuilt: main-N3WKXRR7.js. Deployed via Kudu (201/204), live serves new bundle.
+- Backup: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-notifications-redirect.
