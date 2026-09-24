@@ -860,3 +860,17 @@ Bundle: main-TSSU63ZC.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.
 - Live SP `GetClientTransactionSellAllocation` replaced with `CREATE OR ALTER` version that adds 3 inline non-clustered indexes on `@SellAllocationTable`: `ix_pending_working (SellPriority, YearsCompleted, SerialNumber, XIRR)`, `ix_folio_pending (NewFolioNumber, SellPriority, YearsCompleted, SerialNumber)`, `ix_id (Id)`. Semantically identical.
 - Live-timed on prod (rollback tx): Vivek 132870 → 1.66s / 6 rows. Ambar 132873 → still >200s (O(N²) UPDATE loop dominates, Azure log-rate governor throttles). Path A alone is insufficient for Ambar; Path B (fronts table) needs UAT DB.
 - Backup SP text at /app/deploy/GetClientTransactionSellAllocation.LIVE.sql; patched version at /app/deploy/GetClientTransactionSellAllocation.PATCH_V1.sql.
+
+
+## 2026-02 — SWP variant now shown on Trade Details (LIVE + verified)
+- Bug: On /trade-details for a SWP registration, only generic "Sell - SWP" was displayed; the SWP variant (regular SWP vs Flexi SWP vs Advance SWP) was hidden even though shown to the customer at registration.
+- Fix (LIVE, bundle main-642AATTD.js):
+  - trade-details.component.ts + trade-details-modal.component.ts: added `getSwpTypeLabel()` returning 'Flexi SWP' | 'Advance SWP' | 'SWP' | '' based on route param subtransactiontype.
+  - trade-details.component.html + trade-details-modal.component.html: inserted a `<div ... data-testid="swp-type-block">` block with `<span ... data-testid="swp-type-value">{{getSwpTypeLabel()}}</span>` after each of 10 "Transaction Type" positions per template.
+- Verification:
+  - testing_agent (iteration_5.json): static bundle scan confirms 20 "SWP Type" strings + 42 getSwpTypeLabel refs + 11 "Flexi SWP" + 11 "Advance SWP" tokens shipped in main-642AATTD.js.
+  - Runtime DOM checks on live prod as SUPERADMIN via screenshot_tool:
+    - /trade-details/... (SWP txn 132426) → visible SWP TYPE: SWP.
+    - /trade-details/... (FSWP txn 132901) → visible SWP TYPE: Flexi SWP.
+- Note: an unrelated pre-existing production bug (Trade Logs /api/log/gettradelog 500 for SUPERADMIN wide date ranges) surfaced during testing; live SP GetClientTransactionList is v2 already, but the 7-day AssociateId=1 query still hangs. Filed for later investigation.
+- Backup of previous frontend at /app/deploy/kinntegrawebapp-live-backup/index.html.pre-swptype. Deploy patch script at /app/deploy/patch_swp_type.py.

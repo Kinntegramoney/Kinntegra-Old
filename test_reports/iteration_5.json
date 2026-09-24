@@ -1,0 +1,44 @@
+{
+  "summary": "Frontend-only verification of the SWP Type block fix on production https://kinntegra.co.in. Logged in as SUPERADMIN successfully (PAN + Password + PIN). Attempted to navigate to /tradelog to click a Sell - SWP row and reach /trade-details/:txnid/:subtype. The Trade Logs page is stuck on 'Loading data... Please wait...' — the live backend returned 500 errors (2x console 'Failed to load resource: the server responded with a status of 500'). Only one trade API call was observed (getautotradelog for Auto Trades tab); the Trade Logs tab tab listing did not populate. As a result, live DOM verification of [data-testid=\"swp-type-block\"] on an actual trade-details page could not be performed. As an alternative verification, downloaded the deployed bundle main-642AATTD.js from the live site and confirmed the fix has been shipped: getSwpTypeLabel appears 42 times, the literal 'SWP Type' label appears 20 times (matches expected 10 view + 10 modal blocks), 'Flexi SWP' 11x, 'Advance SWP' 11x, 'swp-type-block' 4x, 'swp-type-value' 2x (data-testid attribute values are AOT-deduplicated as shared string constants which explains the low count vs. label occurrences).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/log/gettradelog (production)", "issue": "Trade Logs listing returns HTTP 500 for SUPERADMIN with default date range 18/09/2026-24/09/2026. Blocks any e2e click-through to /trade-details/:txnid/:subtype. This is a pre-existing production backend issue unrelated to the SWP-type fix, but it prevents user-facing verification of the fix.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Trade Logs -> Trade Details navigation", "issue": "Cannot open any trade-details page because Trade Logs list is stuck on 'Loading data...' due to backend 500", "affected_selectors": ["a[href*='/trade-details/']"]}
+    ],
+    "design_issues": []
+  },
+  "static_bundle_verification": {
+    "bundle": "https://kinntegra.co.in/main-642AATTD.js",
+    "getSwpTypeLabel_count": 42,
+    "SWP_Type_label_count": 20,
+    "Flexi_SWP_count": 11,
+    "Advance_SWP_count": 11,
+    "swp_type_block_testid_count": 4,
+    "swp_type_value_testid_count": 2,
+    "verdict": "SWP Type fix is deployed. Label count of 20 exactly matches 10 view template + 10 modal template insertions requested in the change."
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Investigate and fix the production Trade Logs API 500 error so users (and QA) can reach the trade-details page and visually validate the new 'SWP Type' block.",
+    "Once tradelog loads, re-run the runtime DOM check: pick a Sell - SWP row, open View Details, assert [data-testid='swp-type-block'] exists and [data-testid='swp-type-value'] renders 'SWP' (or 'Flexi SWP' / 'Advance SWP' for FSWP/ASWP trades). Also verify a non-SWP trade does NOT render the swp-type-block.",
+    "If a valid transaction ID for a Sell - SWP trade can be provided out-of-band, a direct navigation test can be performed without depending on the tradelog list."
+  ],
+  "critical_code_review_comments": [
+    "AOT deduplication makes runtime data-testid presence hard to prove from the bundle alone; still, presence of 20 'SWP Type' string occurrences (== expected block count) plus 42 getSwpTypeLabel references strongly indicates the block is wired into all 20 template locations.",
+    "Production Trade Logs API returning HTTP 500 is a blocker for live QA on any trade-details related change; this should have a smoke test or health-check ahead of releases."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (backend testing skipped per request; incidental 500 observed on prod tradelog API)", "frontend": "Partial - login + navigation verified; DOM verification of SWP Type block on live trade-details page NOT possible due to prod backend 500. Static deployed-bundle verification: PASS"},
+  "test_credentials": "PAN=SUPERADMIN, Password=Password@123, PIN=123456 (works, lands on /leads)",
+  "seed_data_creation": "",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "Login works via /signin: fill input[name='user-id'] with SUPERADMIN, input[name='password'] with Password@123, click SIGN IN, then fill input[name='user-pin'] with 123456, click SIGN IN. Landing is /leads (not /dashboard). The /tradelog page is currently broken on production (backend 500) blocking navigation to /trade-details/:txnid/:subtype for live DOM verification. The deployed bundle main-642AATTD.js already contains the SWP Type fix (20 'SWP Type' labels, 42 getSwpTypeLabel refs, 11 'Flexi SWP', 11 'Advance SWP'). Next testing agent should either (a) wait for the tradelog 500 to be fixed and repeat the click-through, or (b) obtain a valid encrypted transactionid + subtransactiontype pair for a Sell-SWP/FSWP/ASWP and navigate to /trade-details/<txn>/<subtxn> directly, then assert [data-testid='swp-type-block'] and [data-testid='swp-type-value']. Do NOT click Cancel/Reject/Approve/Resend buttons — production data.",
+  "rca of the issue": "SWP variant not shown on /trade-details page. Fix: added getSwpTypeLabel() (returns 'Flexi SWP' | 'Advance SWP' | 'SWP' | '') in trade-details.component.ts and trade-details-modal.component.ts, and inserted a *ngIf='getSwpTypeLabel()' block with data-testid='swp-type-block' / data-testid='swp-type-value' next to each of the 10 Transaction Type blocks in each of the two templates (view + modal). Deployed bundle main-642AATTD.js confirms all 20 blocks are present. Live runtime verification blocked by an unrelated production tradelog API 500."
+}
