@@ -228,6 +228,14 @@ export class TransactionAdminVerifySipComponent implements OnInit, OnChanges {
     if (this.clientTransactionId != null && this.clientTransactionId.toUpperCase() != '414E2B5048745659672B513D') {
       this.transactionService.GetClientTransactionDetails(this.clientTransactionId).subscribe((result) => {
         if (result.Status == true) {
+          if (result.Data && (result.Data.TradeStatus || '').toString().toLowerCase() == 'cancelled') {
+            this.appErrors = [];
+            this.appErrors.push({ Title: 'This trade has been cancelled by the sub broker and can no longer be approved.' });
+            const modalRef = this.modalService.open(AlertDialogComponent);
+            modalRef.componentInstance.data = this.appErrors;
+            modalRef.result.then(() => this.router.navigate(['/admin-verify']), () => this.router.navigate(['/admin-verify']));
+            return;
+          }
           this.clientTransactionDetails = result.Data;
           this.clientAccountId = this.clientTransactionDetails.ClientAccount.Id;
           var firstHolder = this.clientTransactionDetails.ClientAccount.AccountHolders.find((x: { SerialNumber: number; }) => x.SerialNumber == 1);

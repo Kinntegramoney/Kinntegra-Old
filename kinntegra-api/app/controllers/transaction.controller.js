@@ -6474,6 +6474,11 @@ exports.SaveClientCancelSWPTransactionApproval = async (req, res) => {
 exports.SaveAdminSellSWPTransactionApproval = async (req, res) => {
     var { ClientTransactionId } = req.body;
 
+    if (await isTradeCancelled(req, ClientTransactionId)) {
+        res.status(200).send({ Status: false, Message: TRADE_CANCELLED_MESSAGE, Data: null });
+        return;
+    }
+
     try {
         var transactionData = await getClientTransactionInfo(req, res, ClientTransactionId);
         // console.log(transactionData);
@@ -6564,6 +6569,11 @@ exports.SaveAdminTransaction = async (req, res) => {
 
 exports.SaveAdminTransactionApproval = async (req, res) => {
     var { ClientTransactionId, ClientTransactionPortfolio } = req.body;
+
+    if (await isTradeCancelled(req, ClientTransactionId)) {
+        res.status(200).send({ Status: false, Message: TRADE_CANCELLED_MESSAGE, Data: null });
+        return;
+    }
 
     let ClientTransactionPortfolioData = JSON.parse(ClientTransactionPortfolio);
 
@@ -6772,6 +6782,34 @@ exports.GetTransactionUnitLedgerFolioList = async (req, res) => {
     }
 };
 
+const TRADE_CANCELLED_MESSAGE = "This trade has been cancelled by the sub broker and can no longer be approved.";
+
+async function isTradeCancelled(req, ClientTransactionId) {
+    try {
+        const readRequest = req.app.locals.db.request();
+        readRequest.input("Id", cryptoEngine.ParamDecrypt(ClientTransactionId, true));
+        const readResult = await readRequest.execute("GetClientTransactionById");
+        if (readResult.recordset.length > 0) {
+            var status = readResult.recordset[0].TradeStatus || '';
+            return status.toString().toLowerCase() === 'cancelled';
+        }
+    } catch (err) {
+        console.log('isTradeCancelled check failed:', err);
+    }
+    return false;
+}
+
+async function markCancelledTradeNotificationsRead(req, ClientTransactionId) {
+    try {
+        const notifRequest = req.app.locals.db.request();
+        notifRequest.input("Link", '%/' + ClientTransactionId);
+        await notifRequest.query("UPDATE [Notification] SET IsRead = 1 WHERE IsRead = 0 AND Link LIKE @Link");
+    } catch (err) {
+        console.log('markCancelledTradeNotificationsRead failed:', err);
+    }
+}
+
+
 exports.CancelTrade = async (req, res) => {
     var { ClientTransactionId, AssociateId } = req.body;
 
@@ -6888,6 +6926,8 @@ exports.CancelTrade = async (req, res) => {
         }
 
         await transaction.commit();
+
+        await markCancelledTradeNotificationsRead(req, ClientTransactionId);
 
         res.status(200).send({ Status: true, Message: "Trade cancelled successfully...", Data: { ClientTransactionId: ClientTransactionId } });
     } catch (err) {
@@ -13749,6 +13789,11 @@ exports.SaveAdminSellTransactionApproval = async (req, res) => {
     var { ClientTransactionId } = req.body;
 
     var errorMessage = "Error while client transaction data...";
+
+    if (await isTradeCancelled(req, ClientTransactionId)) {
+        res.status(200).send({ Status: false, Message: TRADE_CANCELLED_MESSAGE, Data: null });
+        return;
+    }
 
     try {
         var transactionData = await getClientTransactionInfo(req, res, ClientTransactionId);

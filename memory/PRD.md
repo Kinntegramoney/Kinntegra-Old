@@ -719,3 +719,23 @@ PENDING user visual check (auth screens, agent can't log in): Sell By column + s
 - Verified: Vivek Tax -> CurrentAmount 11,80,362; ExitFreeAmount 11,80,362; LockFreeAmount 10,08,649 (matches earlier reconciliation: >3yr 10,08,649 sellable + 2-3yr 1,71,713 locked). API health 200, endpoint 403 (auth-gated, no server error), app loads clean.
 - Deploy note: pod controllers diffed clean vs live before upload (only intended additions).
 - PENDING: authenticated end-to-end visual confirmation of card values; Ambar sell-allocation SP performance still unresolved (no safe rewrite deployed).
+
+
+## 2026-02 — Cancelled custom trade: block superadmin approval (READY, not yet deployed)
+- Requirement: When sub broker cancels a custom trade from tradelog before superadmin approval, superadmin must not be able to open/approve it; existing approval notification should be auto-marked read.
+- Backend (transaction.controller.js):
+  - Added helpers isTradeCancelled(req, ClientTransactionId) and markCancelledTradeNotificationsRead(req, ClientTransactionId), plus constant TRADE_CANCELLED_MESSAGE.
+  - CancelTrade: after commit, calls markCancelledTradeNotificationsRead — runs `UPDATE [Notification] SET IsRead=1 WHERE IsRead=0 AND Link LIKE '%/'+ClientTransactionId` (parameterized). Non-fatal on failure.
+  - Guard added at top of admin-approval Save endpoints (returns 200 {Status:false, Message:TRADE_CANCELLED_MESSAGE} if TradeStatus='Cancelled'):
+    - SaveAdminTransactionApproval (buy custom lumpsum + SIP)
+    - SaveAdminSellTransactionApproval (custom sell)
+    - SaveAdminSellSWPTransactionApproval (SWP)
+- Frontend (Angular admin-verify components — after GetClientTransactionDetails load, if result.Data.TradeStatus === 'Cancelled': show AlertDialog "This trade has been cancelled by the sub broker and can no longer be approved." then navigate to /admin-verify list):
+  - transaction-admin-verify (buy custom lumpsum)
+  - transaction-admin-verify-sip (buy custom SIP + SIP cancel modification)
+  - transaction-admin-verify-sell (custom sell/SWP)
+  - transaction-admin-verify-intra-switch
+  - transaction-admin-verify-stp-switch
+  - transaction-admin-verify-stp-cancel
+- Verified: node -c passes on transaction.controller.js; tsc --noEmit clean for the 6 patched components (unrelated .spec.ts noise ignored). CRLF line endings preserved. No live DB or SP changes.
+- PENDING deploy: rebuild Angular bundle + upload; deploy updated API controller.
