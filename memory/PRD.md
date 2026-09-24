@@ -804,3 +804,19 @@ PENDING user visual check (auth screens, agent can't log in): Sell By column + s
 - Files touched (6 admin-verify components): transaction-admin-verify, -sip, -sell, -intra-switch, -stp-switch, -stp-cancel — both then/error handlers of modalRef.result now navigate to /notifications.
 - Frontend rebuilt: main-N3WKXRR7.js. Deployed via Kudu (201/204), live serves new bundle.
 - Backup: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-notifications-redirect.
+
+
+## 2026-02 — Custom Partial Step-3 Sell By blank-default + toggle (LIVE)
+- Change: On transaction-allocation-sell (Step 3) for Custom Partial only, the "Sell By" badge starts blank.
+  - Typing in Sell Units → SellByDisplay = "Units"
+  - Typing in Sell Amount → SellByDisplay = "Amount"
+  - Row checkbox on → "Units"; row checkbox off → blank
+  - "All" checkbox on → "Units" for every row; off → blank for every row
+  - Recommended and Custom-All flows keep their existing default 'Units'/'Amount' display.
+- Files: transaction-allocation-sell.component.ts (initial map + 4 handlers) and transaction-allocation-sell.component.html (3 badge spans → *ngIf="row.SellByDisplay").
+
+## 2026-02 — Client amendment success message updated (LIVE)
+- Change: On /client-account-message success page for amendment (UCC present), copy changed to "Your changes have been submitted successfully. Your account activation is currently in progress and will be completed shortly."
+- File: client-account-verification-message.component.html.
+
+Bundle: main-TSSU63ZC.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-sellby-amend-msg.

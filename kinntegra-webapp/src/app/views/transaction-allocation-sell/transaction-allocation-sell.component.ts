@@ -312,7 +312,11 @@ export class TransactionAllocationSellComponent implements OnInit, OnChanges {
 
                 const IsNavDateDiffer = (currentNavDate < currentDate);
 
-                const SellByDisplay = (a.CalculationType == 'U' || Math.abs((a.SellUnits || 0) - (a.ExitFreeUnits || 0)) < 0.001) ? 'Units' : 'Amount';
+                // CUSTOM-PARTIAL-SELLBY-2026-02: Sell By starts blank on Step 3 Custom Partial; user typing/checkbox decides Units or Amount.
+                // Custom-All keeps the existing 'Units'/'Amount' default.
+                const SellByDisplay = (transactionPortfolioItem.CustomSellType != 'A')
+                  ? ''
+                  : ((a.CalculationType == 'U' || Math.abs((a.SellUnits || 0) - (a.ExitFreeUnits || 0)) < 0.001) ? 'Units' : 'Amount');
 
                 return { ...a, IsSelected, FormattedNavDate, IsNavDateDiffer, SellByDisplay };
               });
@@ -531,11 +535,13 @@ export class TransactionAllocationSellComponent implements OnInit, OnChanges {
         allocation.SellUnits = allocation.AvailableUnits;
         allocation.SellAmount = allocation.CurrentAmount;
         allocation.SellBy = 'U';
+        allocation.SellByDisplay = 'Units';
       }
       else {
         allocation.SellUnits = 0;
         allocation.SellAmount = 0;
         allocation.SellBy = '';
+        allocation.SellByDisplay = '';
       }
     }
 
@@ -547,11 +553,13 @@ export class TransactionAllocationSellComponent implements OnInit, OnChanges {
       row.SellUnits = row.AvailableUnits;
       row.SellAmount = row.CurrentAmount;
       row.SellBy = 'U';
+      row.SellByDisplay = 'Units';
     }
     else {
       row.SellUnits = 0;
       row.SellAmount = 0;
       row.SellBy = '';
+      row.SellByDisplay = '';
     }
 
     this.calculateAllocationTotal(accountItem, portfolioItem);
@@ -585,12 +593,14 @@ export class TransactionAllocationSellComponent implements OnInit, OnChanges {
 
   onAllocationSellUnitsChanged(row: any, accountItem: any, portfolioItem: any) {
     row.SellBy = 'U';
+    row.SellByDisplay = ((row.SellUnits || 0) > 0) ? 'Units' : '';
     row.SellAmount = Math.round((row.CurrentAmount * row.SellUnits) / row.AvailableUnits);
     this.calculateAllocationTotal(accountItem, portfolioItem);
   }
 
   onAllocationSellAmountChanged(row: any, accountItem: any, portfolioItem: any) {
     row.SellBy = 'A';
+    row.SellByDisplay = ((row.SellAmount || 0) > 0) ? 'Amount' : '';
     row.SellUnits = Number(((row.SellAmount * row.AvailableUnits) / row.CurrentAmount).toFixed(4));
     this.calculateAllocationTotal(accountItem, portfolioItem);
   }
