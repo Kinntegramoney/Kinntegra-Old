@@ -848,3 +848,15 @@ Bundle: main-TSSU63ZC.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.
 - Frontend: transaction.component.html — STP Amount and SWP Amount lines rendered under SIP Amount using the same indianCurrencyNumber pipe.
 - Deployment: API files uploaded via Kudu 204, API restarted, health 200; frontend bundle main-WPFSX6JR.js live (kinntegra.co.in 201/204). Backups at /app/deploy/azure-fix/live-backup/*.pre-stpswp and /app/deploy/kinntegrawebapp-live-backup/index.html.pre-stpswp. Temporary SQL firewall rule removed.
 - Verified: SP smoke tests on real accounts (2107 Short Term STP = ₹1,000; 950 Wealth SWP = ₹30,000).
+
+
+## 2026-02 — STP/SWP card amounts: strict registration-status filter (LIVE)
+- Follow-up on Item 3: user asked to either remove STP or show data based on the STP registration table properly.
+- Update: Both `GetActiveSTPAmount` and `GetActiveSWPAmount` SPs now filter `cta.TradeStatus = 'Completed'` in addition to the previous filters (BSE order id set, end-date today-or-later, not cancelled). This ensures only genuinely-registered mandates count.
+- Verified on live: client 2107 Short Term STP ₹1,000; client 950 Wealth SWP ₹30,000 — unchanged since they were already Completed. Other clients previously showing Pending/Processing rows will now correctly show ₹0 until registration is confirmed.
+- Frontend unchanged.
+
+## 2026-02 — Ambar SP index-only optimization deployed (Path A)
+- Live SP `GetClientTransactionSellAllocation` replaced with `CREATE OR ALTER` version that adds 3 inline non-clustered indexes on `@SellAllocationTable`: `ix_pending_working (SellPriority, YearsCompleted, SerialNumber, XIRR)`, `ix_folio_pending (NewFolioNumber, SellPriority, YearsCompleted, SerialNumber)`, `ix_id (Id)`. Semantically identical.
+- Live-timed on prod (rollback tx): Vivek 132870 → 1.66s / 6 rows. Ambar 132873 → still >200s (O(N²) UPDATE loop dominates, Azure log-rate governor throttles). Path A alone is insufficient for Ambar; Path B (fronts table) needs UAT DB.
+- Backup SP text at /app/deploy/GetClientTransactionSellAllocation.LIVE.sql; patched version at /app/deploy/GetClientTransactionSellAllocation.PATCH_V1.sql.
