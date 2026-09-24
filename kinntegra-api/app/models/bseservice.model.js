@@ -1312,24 +1312,29 @@ BSEService.UploadClientAOF = async (data) => {
 
                 var parser = new xml2json.Parser();
                 parser.parseString(xmlData, async (err, result) => {
-                    // console.log(JSON.stringify(result));
-                    // console.log(err);
-                    var UploadFileResultMessage = '';
-                    var UploadFileResponse = result["s:Envelope"]["s:Body"][0]["UploadFileResponse"][0]["UploadFileResult"][0];
+                    // SPINNER-FIX-2026-02: always resolve/reject so the Promise cannot hang forever on unexpected XML
+                    try {
+                        if (err) { console.log('UploadClientAOF parse err:', err); return resolve('Parser error'); }
+                        var UploadFileResultMessage = '';
+                        var UploadFileResponse = result["s:Envelope"]["s:Body"][0]["UploadFileResponse"][0]["UploadFileResult"][0];
 
-                    var UploadFileResult = UploadFileResponse;
+                        var UploadFileResult = UploadFileResponse;
 
-                    await BSEService.CreateBSELog(cryptoEngine.ParamDecrypt(data.ClientAccountId, true), 0, 'AOF Image Upload', UploadFileResult['b:Status'][0].toString(), UploadFileResult['b:ResponseString'][0].toString());
+                        await BSEService.CreateBSELog(cryptoEngine.ParamDecrypt(data.ClientAccountId, true), 0, 'AOF Image Upload', UploadFileResult['b:Status'][0].toString(), UploadFileResult['b:ResponseString'][0].toString());
 
-                    if (UploadFileResult['b:Status'][0].toString() == "100") {
-                        UploadFileResultMessage = UploadFileResult['b:ResponseString'][0];
+                        if (UploadFileResult['b:Status'][0].toString() == "100") {
+                            UploadFileResultMessage = UploadFileResult['b:ResponseString'][0];
 
-                        await BSEService.UpdateClientAOFImageUploadStatus(data);
+                            await BSEService.UpdateClientAOFImageUploadStatus(data);
 
-                        resolve(UploadFileResultMessage);
-                    }
-                    else {
-                        resolve(UploadFileResult['b:ResponseString'][0].toString());
+                            resolve(UploadFileResultMessage);
+                        }
+                        else {
+                            resolve(UploadFileResult['b:ResponseString'][0].toString());
+                        }
+                    } catch (cbErr) {
+                        console.log('UploadClientAOF callback error:', cbErr && cbErr.message ? cbErr.message : cbErr);
+                        resolve('Unexpected BSE response');
                     }
                 });
             }
@@ -1399,24 +1404,29 @@ BSEService.UploadMandateScanFile = async (data) => {
 
                 var parser = new xml2json.Parser();
                 parser.parseString(xmlData, async (err, result) => {
-                    // console.log(JSON.stringify(result));
-                    // console.log(err);
-                    var UploadFileResultMessage = '';
-                    var UploadFileResponse = result["s:Envelope"]["s:Body"][0]["UploadMandateScanFileResponse"][0]["UploadMandateScanFileResult"][0];
+                    // SPINNER-FIX-2026-02: always resolve/reject so the Promise cannot hang forever on unexpected XML
+                    try {
+                        if (err) { console.log('UploadMandateScanFile parse err:', err); return resolve('Parser error'); }
+                        var UploadFileResultMessage = '';
+                        var UploadFileResponse = result["s:Envelope"]["s:Body"][0]["UploadMandateScanFileResponse"][0]["UploadMandateScanFileResult"][0];
 
-                    var UploadFileResult = UploadFileResponse;
+                        var UploadFileResult = UploadFileResponse;
 
-                    await BSEService.CreateBSELog(cryptoEngine.ParamDecrypt(data.ClientAccountId, true), cryptoEngine.ParamDecrypt(data.ClientAccountMandateId, true), 'Mandate Image Upload', UploadFileResult['b:Status'][0].toString(), UploadFileResult['b:ResponseString'][0].toString());
+                        await BSEService.CreateBSELog(cryptoEngine.ParamDecrypt(data.ClientAccountId, true), cryptoEngine.ParamDecrypt(data.ClientAccountMandateId, true), 'Mandate Image Upload', UploadFileResult['b:Status'][0].toString(), UploadFileResult['b:ResponseString'][0].toString());
 
-                    if (UploadFileResult['b:Status'][0].toString() == "100" && !(UploadFileResult['b:ResponseString'][0].includes('SOME ERROR OCCURED'))) {
-                        UploadFileResultMessage = UploadFileResult['b:ResponseString'][0];
+                        if (UploadFileResult['b:Status'][0].toString() == "100" && !(UploadFileResult['b:ResponseString'][0].includes('SOME ERROR OCCURED'))) {
+                            UploadFileResultMessage = UploadFileResult['b:ResponseString'][0];
 
-                        await BSEService.UpdateClientMandateImageUploadStatus(data);
+                            await BSEService.UpdateClientMandateImageUploadStatus(data);
 
-                        resolve(UploadFileResultMessage);
-                    }
-                    else {
-                        resolve(UploadFileResult['b:ResponseString'][0].toString());
+                            resolve(UploadFileResultMessage);
+                        }
+                        else {
+                            resolve(UploadFileResult['b:ResponseString'][0].toString());
+                        }
+                    } catch (cbErr) {
+                        console.log('UploadMandateScanFile callback error:', cbErr && cbErr.message ? cbErr.message : cbErr);
+                        resolve('Unexpected BSE response');
                     }
                 });
             }

@@ -6030,8 +6030,11 @@ exports.SaveClientAccountUploadDocument = async (req, res) => {
         if (err.message.includes("UK_")) { errorMessage = "Duplicate record. Record already exists."; }
 
         res.status(500).send(errorMessage);
+        return;
     }
 
+    // SPINNER-FIX-2026-02: wrap verify2 downstream side-effects (BSE/MFU/email/zip) so a hang or throw never leaves the client waiting
+    try {
     if (Mode == 'verify2') {
         accountData = await this.GetClientAccountInfo(req, res, AccountId);
 
@@ -6321,8 +6324,14 @@ exports.SaveClientAccountUploadDocument = async (req, res) => {
             notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData));
         }
     }
+    } catch (verifyErr) {
+        // SPINNER-FIX-2026-02: DB commit already succeeded above; downstream (BSE/MFU/email/zip) is best-effort
+        console.log('SaveClientAccountUploadDocument verify2 post-commit error:', verifyErr && verifyErr.message ? verifyErr.message : verifyErr);
+    }
 
-    res.status(200).send({ Status: true, Message: "Client account upload documents successfully.", Data: { ClientId: ClientId, AccountId: AccountId } });
+    if (!res.headersSent) {
+        res.status(200).send({ Status: true, Message: "Client account upload documents successfully.", Data: { ClientId: ClientId, AccountId: AccountId } });
+    }
 
     //update client upload file flag if all files are uploaded to bse
 };

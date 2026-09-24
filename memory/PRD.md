@@ -766,3 +766,20 @@ PENDING user visual check (auth screens, agent can't log in): Sell By column + s
   3. Backend approval Save endpoints (buy custom, sell custom, SWP) reject with same message if TradeStatus=Cancelled at Save time.
   4. Client self-verification success page now shows: New account → "Your credentials will be shared soon..."; Amendment → "Your changes have been submitted successfully...". Amendment detected by UCC presence.
 - PENDING user validation in prod (sub-broker cancels a real UAT/spare custom trade → superadmin clicks notification → confirm block; client-account amendment approves → confirm new copy).
+
+
+## 2026-02 — Superadmin Approve spinner-forever fix (LIVE)
+- Bug: On superadmin verify2 flow (`client-upload/:client/:account/:mode`) clicking Approve → spinner spins forever, no redirect, no error.
+- Root causes:
+  1. `SaveClientAccountUploadDocument` first DB catch sent `res.status(500)` but did NOT `return`, so on rare commit failure the request continued into the verify2 block, eventually attempting a second `res.send` → `ERR_HTTP_HEADERS_SENT`.
+  2. Verify2 branch calls BSE upload SOAP APIs. On unexpected BSE XML, `parser.parseString` callback threw inside a `new Promise(...)` with no reject → the Promise pended forever, blocking the top-level request from ever responding.
+- Fix (all in prod, LIVE):
+  - `client.controller.js`:
+    - Added `return;` after the initial DB commit-catch `res.status(500).send(...)`.
+    - Wrapped the whole `Mode == 'verify2'` block in a top-level try/catch — if any post-commit downstream (BSE, MFU, email, zip) throws, we log and still respond 200 to the caller (data was already persisted).
+    - Guarded the final `res.status(200).send(...)` with `if (!res.headersSent)` to prevent double-send.
+  - `bseservice.model.js`:
+    - `UploadClientAOF` and `UploadMandateScanFile` parser callbacks now wrap in try/catch. On parse error OR unexpected XML we always `resolve()` — Promise can never hang forever.
+- Backup: `/app/deploy/azure-fix/live-backup/client.controller.js.pre-spinnerfix`, `.../bseservice.model.js.pre-spinnerfix`.
+- Deployed via Kudu PUT (204/204), app restarted, health 200, upload verified with SPINNER-FIX-2026-02 markers.
+- PENDING user validation: retry the affected superadmin approval URL and confirm spinner stops + redirect happens (either success or a meaningful error dialog).
