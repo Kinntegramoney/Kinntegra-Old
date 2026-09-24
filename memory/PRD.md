@@ -837,3 +837,14 @@ Bundle: main-TSSU63ZC.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.
   - `transaction-allocation-sell.component.ts` (Step 3 — legacy label function; the live UI already uses SellByDisplay per prior fix)
   - `trade-details-modal.component.ts` (Trade log details modal)
 - Bundle: main-3EMT7HKR.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-taxsellbyfix.
+
+
+## 2026-02 — Step-1 Select Portfolio card: STP Amount + SWP Amount (LIVE)
+- Change: On the Buy Select Portfolio card (Wealth/Tax/Short Term/Commodities), added STP Amount(₹) and SWP Amount(₹) lines directly below SIP Amount.
+- SQL: Deployed two new stored procedures on Azure SQL (`kinntegra` DB):
+  - `GetActiveSTPAmount(@ClientAccountId, @TransactionPortfolioTypeId)` — active STP registrations (BSEFromOrderNo set, not cancelled, EndDate today-or-later); FundAmount = installment `Amount` from ClientTransactionSTPSwitchAllocation joined via BSEScheme.ChannelPartnerCode → BSESchemeAmfi → TransactionMaster.Portfolio.
+  - `GetActiveSWPAmount(@ClientAccountId, @TransactionPortfolioTypeId)` — active SWP+ASWP allocations (BSEOrderId set, not cancelled, SWPEndDate today-or-later); FundAmount = per-installment `SWPInstallmentAmount`. FSWP excluded (per-order withdrawals, not recurring).
+- Backend: transaction.controller.js — added `getActivePortfolioTypeAmount(req, spName, ...)` helper + `GetSTPPortfolioTypeHolding` / `GetSWPPortfolioTypeHolding` exports. transactionportfoliotype.controller.js — GetTransactionPortfolioTypeList now includes STPAmount and SWPAmount alongside SIPAmount.
+- Frontend: transaction.component.html — STP Amount and SWP Amount lines rendered under SIP Amount using the same indianCurrencyNumber pipe.
+- Deployment: API files uploaded via Kudu 204, API restarted, health 200; frontend bundle main-WPFSX6JR.js live (kinntegra.co.in 201/204). Backups at /app/deploy/azure-fix/live-backup/*.pre-stpswp and /app/deploy/kinntegrawebapp-live-backup/index.html.pre-stpswp. Temporary SQL firewall rule removed.
+- Verified: SP smoke tests on real accounts (2107 Short Term STP = ₹1,000; 950 Wealth SWP = ₹30,000).

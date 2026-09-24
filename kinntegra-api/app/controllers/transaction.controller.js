@@ -7052,6 +7052,31 @@ exports.GetSIPPortfolioTypeHolding = async (req, portfolioTypeId, clientAccountI
     return await getSIPPortfolioHolding(req, portfolioTypeId, clientAccountId);
 };
 
+// STP-SWP-CARD-2026-02: sibling holdings for the Step-1 Select Portfolio card
+async function getActivePortfolioTypeAmount(req, spName, portfolioTypeId, clientAccountId) {
+    var holdingAmount = 0;
+    try {
+        const readRequest = req.app.locals.db.request();
+        readRequest.input("TransactionPortfolioTypeId", cryptoEngine.ParamDecrypt(portfolioTypeId, true))
+            .input("ClientAccountId", cryptoEngine.ParamDecrypt(clientAccountId, true));
+        const readResult = await readRequest.execute(spName);
+        if (readResult.recordset.length > 0) {
+            holdingAmount = readResult.recordset.reduce((sum, fund) => sum + Number(fund.FundAmount || 0), 0);
+        }
+    } catch (err) {
+        console.log(`${spName} failed:`, err && err.message ? err.message : err);
+    }
+    return { PortfolioTypeId: portfolioTypeId, HoldingAmount: holdingAmount, ClientAccountId: clientAccountId };
+}
+
+exports.GetSTPPortfolioTypeHolding = async (req, portfolioTypeId, clientAccountId) => {
+    return await getActivePortfolioTypeAmount(req, "GetActiveSTPAmount", portfolioTypeId, clientAccountId);
+};
+
+exports.GetSWPPortfolioTypeHolding = async (req, portfolioTypeId, clientAccountId) => {
+    return await getActivePortfolioTypeAmount(req, "GetActiveSWPAmount", portfolioTypeId, clientAccountId);
+};
+
 exports.GetActiveSIPPortfolioHolding = async (req, res) => {
     const PortfolioTypeId = req.params.PortfolioTypeId;
     const ClientAccountId = req.params.ClientAccountId;

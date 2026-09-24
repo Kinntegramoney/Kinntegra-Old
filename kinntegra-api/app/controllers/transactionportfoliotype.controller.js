@@ -47,6 +47,8 @@ exports.GetTransactionPortfolioTypeList = async (req, res) => {
             for (let i = 0; i < dataList.length; i++) {
                 var marketValue = 0;
                 var sipAmount = 0;
+                var stpAmount = 0;
+                var swpAmount = 0;
 
                 if (ClientAccountId != undefined && ClientAccountId != null && dataList[i].Code != 'A') {
                     var portfolioData = await transactionController.GetPortfolioTypeHolding(req, currentDate.toFormat('yyyy-MM-dd'), dataList[i].Code, ClientAccountId);
@@ -55,6 +57,13 @@ exports.GetTransactionPortfolioTypeList = async (req, res) => {
                     var sipPortfolioData = await transactionController.GetSIPPortfolioTypeHolding(req, cryptoEngine.ParamEncrypt(dataList[i].Id, true), ClientAccountId);
 
                     sipAmount = sipPortfolioData.HoldingAmount;
+
+                    // STP-SWP-CARD-2026-02: monthly STP + SWP totals for the portfolio card
+                    var stpPortfolioData = await transactionController.GetSTPPortfolioTypeHolding(req, cryptoEngine.ParamEncrypt(dataList[i].Id, true), ClientAccountId);
+                    stpAmount = stpPortfolioData.HoldingAmount;
+
+                    var swpPortfolioData = await transactionController.GetSWPPortfolioTypeHolding(req, cryptoEngine.ParamEncrypt(dataList[i].Id, true), ClientAccountId);
+                    swpAmount = swpPortfolioData.HoldingAmount;
                 }
 
                 let dataItem = {
@@ -64,6 +73,8 @@ exports.GetTransactionPortfolioTypeList = async (req, res) => {
                     RecordOrder: dataList[i].RecordOrder,
                     MarketValue: marketValue,
                     SIPAmount: sipAmount,
+                    STPAmount: stpAmount,
+                    SWPAmount: swpAmount,
                     Created: dataList[i].Created,
                     Modified: dataList[i].Modified
                 };
