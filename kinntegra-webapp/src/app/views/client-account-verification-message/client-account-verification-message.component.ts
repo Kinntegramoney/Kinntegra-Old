@@ -26,6 +26,7 @@ export class ClientAccountVerificationMessageComponent implements OnInit {
   };
 
   mtype!: any;
+  atype: string = '';
 
   constructor(
     private appStorageService: AppStorageService,
@@ -36,6 +37,7 @@ export class ClientAccountVerificationMessageComponent implements OnInit {
 
   ngOnInit() {
     this.mtype = (this.activatedroute.snapshot.paramMap.get('mtype') != null ? this.appCryptoService.ParamDecrypt(this.activatedroute.snapshot.paramMap.get('mtype')) : null);
+    this.atype = (this.activatedroute.snapshot.paramMap.get('atype') != null ? this.appCryptoService.ParamDecrypt(this.activatedroute.snapshot.paramMap.get('atype')) : '');
 
     this.appStorageService.RemoveCurrentSession();
     this.appStorageService.RemoveCurrentUserRole();

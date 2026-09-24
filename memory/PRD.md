@@ -739,3 +739,18 @@ PENDING user visual check (auth screens, agent can't log in): Sell By column + s
   - transaction-admin-verify-stp-cancel
 - Verified: node -c passes on transaction.controller.js; tsc --noEmit clean for the 6 patched components (unrelated .spec.ts noise ignored). CRLF line endings preserved. No live DB or SP changes.
 - PENDING deploy: rebuild Angular bundle + upload; deploy updated API controller.
+
+
+## 2026-02 — Client self-verification success message: split new vs amendment (READY, not yet deployed)
+- Requirement: On client-account-message success page, show different copy for new-account onboarding vs amending an existing account.
+- Detection: UCC-based — `objAccount.UCC` empty → 'new'; UCC present → 'amend'.
+- Route: added `client-account-message/:mtype/:atype` (kept legacy `:mtype`-only route for backward compat with any pending inbox links).
+- Frontend changes:
+  - `client-account-verification.component.ts` `onApprovedClicked` / `onRejectClicked` now compute atype and append it to router.navigate URL.
+  - `client-account-verification-message.component.ts` reads `atype` from paramMap and decrypts.
+  - `client-account-verification-message.component.html` — Approved case now splits:
+    - New account: "Your credentials will be shared soon with your email address."
+    - Amendment: "Your changes have been submitted successfully. Your associate will get in touch with you for further assistance."
+    - Rejected copy unchanged.
+- `tsc --noEmit` clean; CRLF preserved.
+- PENDING deploy along with cancel-guard bundle.

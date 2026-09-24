@@ -167,7 +167,8 @@ export class ClientAccountVerificationComponent implements OnInit {
       (result) => {
         this.isBusy = false;
         if (result.Status == true) {
-          this.router.navigate(['client-account-message/'+ this.appCryptoService.ParamEncrypt('Approved')]);
+          var atype = (this.objAccount && this.objAccount.UCC && this.objAccount.UCC.toString().trim() != '') ? 'amend' : 'new';
+          this.router.navigate(['client-account-message/'+ this.appCryptoService.ParamEncrypt('Approved') + '/' + this.appCryptoService.ParamEncrypt(atype)]);
         }
         else {
           this.isBusy = false;
@@ -196,7 +197,8 @@ export class ClientAccountVerificationComponent implements OnInit {
       var rejectedAccounts = receivedEntry.Data;
 
       if (receivedEntry.Status == true) {
-        this.router.navigate(['client-account-message/'+ this.appCryptoService.ParamEncrypt('Rejected')]);
+        var atype = (this.objAccount && this.objAccount.UCC && this.objAccount.UCC.toString().trim() != '') ? 'amend' : 'new';
+        this.router.navigate(['client-account-message/'+ this.appCryptoService.ParamEncrypt('Rejected') + '/' + this.appCryptoService.ParamEncrypt(atype)]);
       }
     });
   }

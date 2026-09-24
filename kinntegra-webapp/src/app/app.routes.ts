@@ -375,6 +375,7 @@ export const routes: Routes = [
       { path: 'client-self-verification/:clientid/:clientkycprofileid/:mode/:ts', component: ClientSelfVerificationComponent },
       { path: 'client-account-verification/:clientid/:clientkycprofileid/:accountid/:mode/:ts/:index', component: ClientAccountVerificationComponent, canActivate: [AuthGuard] },
       { path: 'client-account-message/:mtype', component: ClientAccountVerificationMessageComponent, canActivate: [AuthGuard] },
+      { path: 'client-account-message/:mtype/:atype', component: ClientAccountVerificationMessageComponent, canActivate: [AuthGuard] },
       { path: 'confirm-order/:clientid/:clientkycprofileid/:transactionid/:transactionmode/:mode/:ts/:paymentmode', component: ConfirmOrderComponent },
       { path: 'confirm-order-buy/:clientid/:clientkycprofileid/:transactionid/:mode/:ts/:paymentmode', component: ConfirmOrderBuyComponent, canActivate: [AuthGuard] },
       { path: 'confirm-order-sip/:clientid/:clientkycprofileid/:transactionid/:mode/:ts/:paymentmode', component: ConfirmOrderBuySipComponent, canActivate: [AuthGuard] },
