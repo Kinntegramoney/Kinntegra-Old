@@ -783,3 +783,17 @@ PENDING user visual check (auth screens, agent can't log in): Sell By column + s
 - Backup: `/app/deploy/azure-fix/live-backup/client.controller.js.pre-spinnerfix`, `.../bseservice.model.js.pre-spinnerfix`.
 - Deployed via Kudu PUT (204/204), app restarted, health 200, upload verified with SPINNER-FIX-2026-02 markers.
 - PENDING user validation: retry the affected superadmin approval URL and confirm spinner stops + redirect happens (either success or a meaningful error dialog).
+
+
+## 2026-02 — Email deliverability fix: SPF + DKIM + DMARC (LIVE on DNS)
+- Reported issue: Kinntegra emails frequently landing in recipients' Spam folder.
+- Root cause: kinntegra.co.in had NO SPF, NO DKIM, and NO DMARC records in DNS. Since Feb 2024, Gmail/Yahoo enforce all three for transactional senders — messages from unauthenticated domains get spam-foldered.
+- Current mail sender: nodemailer via smtp.gmail.com, from donotreply@kinntegra.co.in (Google Workspace).
+- DNS records added to Azure DNS zone kinntegra.co.in (rg defaultresourcegroup-null):
+  - `@ TXT` = `v=spf1 include:_spf.google.com ~all`
+  - `google._domainkey TXT` = the 2048-bit DKIM key generated in admin.google.com (split into two strings by Azure automatically per RFC)
+  - `_dmarc TXT` = `v=DMARC1; p=none; rua=mailto:donotreply@kinntegra.co.in; ruf=mailto:donotreply@kinntegra.co.in; fo=1; adkim=r; aspf=r` (monitor-only start)
+- Verified all three via dnspython lookups (Google 8.8.8.8 resolver).
+- User action pending: click "Start authentication" in admin.google.com → Apps → Gmail → Authenticate email so Google actually starts signing outgoing mail with DKIM.
+- Expected improvement: immediate benefit from SPF/DMARC; full inbox placement after DKIM active + ~24-48h reputation catch-up.
+- Optional next step: tighten `_dmarc` from `p=none` to `p=quarantine` after a week of clean RUA reports.
