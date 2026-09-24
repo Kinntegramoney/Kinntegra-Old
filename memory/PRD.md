@@ -874,3 +874,14 @@ Bundle: main-TSSU63ZC.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.
     - /trade-details/... (FSWP txn 132901) → visible SWP TYPE: Flexi SWP.
 - Note: an unrelated pre-existing production bug (Trade Logs /api/log/gettradelog 500 for SUPERADMIN wide date ranges) surfaced during testing; live SP GetClientTransactionList is v2 already, but the 7-day AssociateId=1 query still hangs. Filed for later investigation.
 - Backup of previous frontend at /app/deploy/kinntegrawebapp-live-backup/index.html.pre-swptype. Deploy patch script at /app/deploy/patch_swp_type.py.
+
+
+## 2026-02 — Fix: STP Amount now shows on Step-1 card (LIVE)
+- Bug: On Buy / Select Portfolio Step-1 card, "STP Amount(₹)" was always ₹0 for essentially every client (e.g. Kanwaljit Singh Kohli account 1101 UCC 0000000011 — 18 completed STP allocations but card showed 0).
+- Root cause: `GetActiveSTPAmount` filtered on `cta.BSEFromOrderNo` (empty for 260/261 completed STP switch-alloc rows). Actual BSE STP registration id is stored in `cta.BSEOrderId` (matches `ClientTransactionCancelSTP.STPRegistrationId`).
+- Fix: `ALTER PROCEDURE dbo.GetActiveSTPAmount` — replaced two `cta.BSEFromOrderNo` references (empty-string guard + cancel-exclusion NOT IN) with `cta.BSEOrderId`. Backup + patch: `/app/deploy/FIX_GetActiveSTPAmount.sql`.
+- Verified on live DB post-patch:
+  - Kanwaljit acc 1101 Short Term STP → 9 registrations, ₹11,41,800.
+  - Kanwaljit acc 1102 Short Term STP → 9 registrations, ₹10,36,800.
+  - Broad aggregate: 28 client accounts now surface active STP amounts (120 alloc rows, ₹25,11,150 total) that previously showed ₹0.
+- No frontend/backend code change; SP change only. Temp Azure SQL firewall rule removed after patch.
