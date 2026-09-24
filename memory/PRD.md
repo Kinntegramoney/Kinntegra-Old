@@ -820,3 +820,9 @@ PENDING user visual check (auth screens, agent can't log in): Sell By column + s
 - File: client-account-verification-message.component.html.
 
 Bundle: main-TSSU63ZC.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-sellby-amend-msg.
+
+
+## 2026-02 — Superadmin verify2 Accept spinner-forever fix VERIFIED IN PROD
+- Tested end-to-end with SUPERADMIN login on live URL `client-upload/70524a5162.../7Rq4gbBXg4M=/verify2` for client Nilesh Dilip Jagtap.
+- Before fix: spinner ran indefinitely, no response.
+- After fix (live now): `POST /api/client/saveclientaccountupload` returned 200 in ~9s, page auto-redirected to the next family holder's upload screen. Confirms the response-guarantee + BSE parser resolve/reject fixes are effective.
