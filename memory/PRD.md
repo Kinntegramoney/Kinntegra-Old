@@ -754,3 +754,15 @@ PENDING user visual check (auth screens, agent can't log in): Sell By column + s
     - Rejected copy unchanged.
 - `tsc --noEmit` clean; CRLF preserved.
 - PENDING deploy along with cancel-guard bundle.
+
+
+## 2026-02 — Deployed to PROD (cancel-guard + new/amend verification message)
+- Frontend (kinntegra.co.in): uploaded main-JEF7O77T.js + refreshed index.html via Kudu (HTTP 201 / 204). Live index now serves main-JEF7O77T.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-cancelguard.
+- API (api.kinntegra.co.in): uploaded /app/controllers/transaction.controller.js (22730 lines, +45 lines vs live: helpers + 3 admin-approval guards + notification-mark-read after commit) via Kudu (HTTP 204). Restarted app service; health 200. Backup: /app/deploy/azure-fix/live-backup/transaction.controller.js.pre-cancelguard.
+- Verified: live syntax OK (node -c on downloaded live copy), 12 grep hits on TRADE_CANCELLED_MESSAGE / isTradeCancelled / markCancelledTradeNotificationsRead.
+- What is live now:
+  1. Sub broker cancels a custom trade from tradelog → related pending superadmin notifications auto-marked read.
+  2. Superadmin opening a cancelled trade → alert "This trade has been cancelled by the sub broker and can no longer be approved.", redirect to /admin-verify.
+  3. Backend approval Save endpoints (buy custom, sell custom, SWP) reject with same message if TradeStatus=Cancelled at Save time.
+  4. Client self-verification success page now shows: New account → "Your credentials will be shared soon..."; Amendment → "Your changes have been submitted successfully...". Amendment detected by UCC presence.
+- PENDING user validation in prod (sub-broker cancels a real UAT/spare custom trade → superadmin clicks notification → confirm block; client-account amendment approves → confirm new copy).
