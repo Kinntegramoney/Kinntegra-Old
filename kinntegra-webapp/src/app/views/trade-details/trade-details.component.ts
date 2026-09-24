@@ -635,6 +635,16 @@ export class TradeDetailsComponent implements OnInit, OnChanges {
     });
   }
 
+  // SWP-TYPE-FIX-2026-02: readable label for SWP variant shown on trade-details.
+  getSwpTypeLabel(): string {
+    switch ((this.subtransactiontype || '').toString().toUpperCase()) {
+      case 'FSWP': return 'Flexi SWP';
+      case 'ASWP': return 'Advance SWP';
+      case 'SWP':  return 'SWP';
+      default:     return '';
+    }
+  }
+
   onResendEmail() {
     let ngbModalOptions: NgbModalOptions = {
       backdrop: 'static',
