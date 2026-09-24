@@ -513,7 +513,8 @@ export class TransactionAllocationSellComponent implements OnInit, OnChanges {
   }
 
   getSellByLabel(portfolioItem: any, row: any): string {
-    if (portfolioItem.TransactionPortfolioTypeCode == 'T' || row.CalculationType == 'U' || row.AvailableUnits == row.SellUnits) {
+    // TAX-SELLBY-FIX-2026-02: honour what advisor saved (row.CalculationType); do not force Tax to 'Units'
+    if (row.CalculationType == 'U' || row.AvailableUnits == row.SellUnits) {
       return 'Units';
     }
     return 'Amount';

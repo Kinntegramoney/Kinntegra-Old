@@ -499,7 +499,8 @@ export class TradeDetailsModalComponent implements OnInit, OnChanges {
   }
 
   getSellByLabel(portfolioItem: any, row: any): string {
-    if (portfolioItem.TransactionPortfolioTypeCode == 'T' || row.SellAll == true || row.CalculationType == 'U' || row.AvailableUnits == row.FundUnits) {
+    // TAX-SELLBY-FIX-2026-02: honour what advisor saved (row.CalculationType); do not force Tax to 'Units'
+    if (row.SellAll == true || row.CalculationType == 'U' || row.AvailableUnits == row.FundUnits) {
       return 'Units';
     }
     return 'Amount';

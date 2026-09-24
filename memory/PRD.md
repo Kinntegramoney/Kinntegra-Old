@@ -826,3 +826,14 @@ Bundle: main-TSSU63ZC.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.
 - Tested end-to-end with SUPERADMIN login on live URL `client-upload/70524a5162.../7Rq4gbBXg4M=/verify2` for client Nilesh Dilip Jagtap.
 - Before fix: spinner ran indefinitely, no response.
 - After fix (live now): `POST /api/client/saveclientaccountupload` returned 200 in ~9s, page auto-redirected to the next family holder's upload screen. Confirms the response-guarantee + BSE parser resolve/reject fixes are effective.
+
+
+## 2026-02 — Tax Custom Partial Sell By display bug fix (LIVE)
+- Bug: Advisor initiates a Custom Partial Sell for a Tax fund and types in the Amount field. Backend correctly stores CalculationType='A', but the "Sell By" badge on the Client Approval page still displays "Units".
+- Root cause: `getSellByLabel()` unconditionally overrode `TransactionPortfolioTypeCode == 'T'` to return "Units", regardless of what the advisor actually saved.
+- Fix: Removed the Tax special-case from `getSellByLabel` in 4 files. Now shows what was actually saved (CalculationType) — Tax portfolios display "Amount" when advisor typed amount, and "Units" when advisor typed units.
+  - `confirm-order-sell.component.ts` (Client Approval page — user's reported symptom)
+  - `transaction-admin-verify-sell.component.ts` (Superadmin approval page)
+  - `transaction-allocation-sell.component.ts` (Step 3 — legacy label function; the live UI already uses SellByDisplay per prior fix)
+  - `trade-details-modal.component.ts` (Trade log details modal)
+- Bundle: main-3EMT7HKR.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-taxsellbyfix.
