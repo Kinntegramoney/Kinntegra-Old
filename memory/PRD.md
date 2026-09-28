@@ -885,3 +885,39 @@ Bundle: main-TSSU63ZC.js. Backup: /app/deploy/kinntegrawebapp-live-backup/index.
   - Kanwaljit acc 1102 Short Term STP → 9 registrations, ₹10,36,800.
   - Broad aggregate: 28 client accounts now surface active STP amounts (120 alloc rows, ₹25,11,150 total) that previously showed ₹0.
 - No frontend/backend code change; SP change only. Temp Azure SQL firewall rule removed after patch.
+
+
+## 2026-02 — BSE ↔ DB Mandate Reconciliation (LIVE)
+- Source of truth: BSE Mandate Report (1,783 APPROVED rows) vs live `ClientAccountMandate` table.
+- Summary: 1,692 match cleanly, 62 differ only in bank-name variant (a/c number identical — DB uses current institutional name, BSE uses legacy/channel-partner label; no action needed), 6 real linkage bugs, 23 BSE-approved mandates missing from DB, 1 status drift.
+
+### Step 1 — 6 real linkage bugs (LIVE, backup /app/deploy/mandate_relink_backup_2026-09-28T12-09-52-381Z.json)
+Root cause: at KYC ingestion two sibling `ClientKycBank` rows got swapped; the mandate was linked to the wrong one (target sat at current − 1 in every case). Fix: `UPDATE ClientAccountMandate SET ClientKycBankId=<target>` per row inside its own transaction; all six committed.
+| BSEMandate | MandateRowId | ClientKycBankId | Now shows |
+|---|---|---|---|
+| 2326588 | 543  | 460→459  | SBI 11031503961 (Oscar Noronha) |
+| 5932275 | 1582 | 1298→1297 | IndusInd 100075708408 (Ali Haji) |
+| 26200024 | 2511 | 2057→2056 | ICICI 001501534873 (Charlene Farrell) |
+| 3956525 | 1113 | 930→929   | Kotak 5512926442 (Siddhi Shetye) |
+| 6537944 | 585  | 492→491   | BoI 102211100006864 (George Dlima) |
+| 6669518 | 1857 | 1479→1478 | Axis 913010050281680 (Sunil Pednekar) |
+
+### Step 2 — 62 cosmetic name variants — NO ACTION (documented in `/app/deploy/mandate_compare_bse.js` output)
+DB name is the correct current institution; BSE uses legacy names. Common pairs: IDFC BANK LIMITED↔IDFC FIRST BANK LTD (20), BoB↔BoB Retail (11), ICICI↔ICICI Retail (8), Model Coop variants (4), Kotak↔Kotak Mahindra (3), TJSB variants (3), DBS↔Development Bank of Singapore (3), Mahanagar Coop (2), HDFC↔Goa Urban Coop (2) — 1 each: PNB, RBL/Ratnakar, Saraswat, Kalyan Janata, Axis/Citi. Frontend shows the current DB name, which is fine.
+
+### Step 3a — Status drift (LIVE): mandate 61220122 (Umesh Somnath Jagatap, KWPL000332) — `UNDER PROCESSING`→`APPROVED`. Bank+acc matched BSE (Bank of Maharashtra / 60386097607). Backup /app/deploy/mandate_status_backup_2026-09-28T12-10-59-063Z.json.
+
+### Step 3b — Missing BSE-approved mandates (23 total). Auto-backfilled 5 where UCC + KYC bank record both existed:
+| BSEMandate | NewRowId | UCC | Client | Bank | Acc |
+|---|---|---|---|---|---|
+| 8690481 | 3858 | KBS0000289 | Ved Atulya Kamat | HDFC | 50100308345569 |
+| 20018877 | 3859 | KBS0001256 | Aarti Kumar | Axis | 5004376449 |
+| 3708747 | 3860 | KBS0000129 | Sunil Vasant Pagare | Axis | 5476351113 |
+| 6200857 | 3861 | KBS0000534 | Sourabh Kumar | Axis | 5338031818 |
+| 6396642 | 3862 | KBS0000576 | Viha Amit Mehta | HDFC | 50100117675006 |
+
+Remaining 18 skipped (needs KYC data entry from ops team — dumped to `/app/deploy/missing_mandate_backfill_result_*.json`):
+- 5 mandates whose UCC no longer exists in `ClientAccount` (legacy numeric UCC 4/8/3027/3051 + `POPART`).
+- 13 mandates whose BSE-registered bank account is not among the client's `ClientKycBank` records (KYC never captured this account — e.g. Vaid Vishwajeet Bhagat HDFC 50100392818793, Dharod family BoB 055*, Mithili Mayekar UBI, Krishna Pai Vernekar HDFC 011*, etc.).
+
+No duplicate BSEMandateIds in DB post-run. Scripts: `/app/deploy/mandate_compare_bse.js`, `apply_mandate_relink.js`, `fix_status_drift.js`, `backfill_missing_mandates.js`, `verify_backfill.js`.

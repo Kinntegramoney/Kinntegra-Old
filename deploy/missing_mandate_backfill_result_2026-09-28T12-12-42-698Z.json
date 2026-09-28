@@ -1,0 +1,465 @@
+{
+  "inserted": [],
+  "skipped": [
+    {
+      "BSEMandateId": "11643147",
+      "UCC": "KBS0001050",
+      "ClientName": "Vaid Vishwajeet Bhagat",
+      "BankName": "HDFC BANK",
+      "AccountNumber": "50100392818793",
+      "reason": "No ClientKycBank matches acc=50100392818793 for client 907",
+      "availableBanks": [
+        {
+          "Id": "1760",
+          "BankName": "KOTAK MAHINDRA BANK LIMITED",
+          "AccountNumber": "0245145993"
+        },
+        {
+          "Id": "1761",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100283603001"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "4245836",
+      "UCC": "KBS0000224",
+      "ClientName": "Mulchand Kunverji Dharod",
+      "BankName": "BANK OF BARODA",
+      "AccountNumber": "055110011241",
+      "reason": "No ClientKycBank matches acc=055110011241 for client 23",
+      "availableBanks": [
+        {
+          "Id": "72",
+          "BankName": "KOTAK MAHINDRA BANK LIMITED",
+          "AccountNumber": "6311272686"
+        },
+        {
+          "Id": "73",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "99440100015737"
+        },
+        {
+          "Id": "74",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "99440100015784"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "4245838",
+      "UCC": "KBS0000225",
+      "ClientName": "Pragna Mulchand Dharod",
+      "BankName": "BANK OF BARODA",
+      "AccountNumber": "055110011250",
+      "reason": "No ClientKycBank matches acc=055110011250 for client 23",
+      "availableBanks": [
+        {
+          "Id": "72",
+          "BankName": "KOTAK MAHINDRA BANK LIMITED",
+          "AccountNumber": "6311272686"
+        },
+        {
+          "Id": "73",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "99440100015737"
+        },
+        {
+          "Id": "74",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "99440100015784"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "1416441",
+      "UCC": 4,
+      "ClientName": "MANOHAR KRISHNA SHETTY",
+      "BankName": "BANK OF BARODA",
+      "AccountNumber": "502101010014229",
+      "reason": "No ClientAccount for UCC=4"
+    },
+    {
+      "BSEMandateId": "8325668",
+      "UCC": "POPART",
+      "ClientName": "POPART STUDIOS",
+      "BankName": "HDFC BANK",
+      "AccountNumber": "50200060276472",
+      "reason": "No ClientAccount for UCC=POPART"
+    },
+    {
+      "BSEMandateId": "8690481",
+      "UCC": "KBS0000289",
+      "ClientName": "VED ATULYA KAMAT",
+      "BankName": "HDFC BANK",
+      "AccountNumber": "50100308345569",
+      "reason": "DB row already exists (double-check)"
+    },
+    {
+      "BSEMandateId": "4928906",
+      "UCC": "KAMLESHAML",
+      "ClientName": "KAMLESH DEVJI AMLANI",
+      "BankName": "BANK OF BARODA",
+      "AccountNumber": "014310002973",
+      "reason": "No ClientKycBank matches acc=014310002973 for client 187",
+      "availableBanks": [
+        {
+          "Id": "413",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "83960100014545"
+        },
+        {
+          "Id": "414",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100188516909"
+        },
+        {
+          "Id": "415",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "83960100016545"
+        },
+        {
+          "Id": "416",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "83960100010975"
+        },
+        {
+          "Id": "417",
+          "BankName": "STATE BANK OF INDIA",
+          "AccountNumber": "11199784155"
+        },
+        {
+          "Id": "418",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100188516862"
+        },
+        {
+          "Id": "419",
+          "BankName": "BANK OF INDIA",
+          "AccountNumber": "102010110004520"
+        },
+        {
+          "Id": "420",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100239599771"
+        },
+        {
+          "Id": "421",
+          "BankName": "BANK OF INDIA",
+          "AccountNumber": "102010110004521"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "5164625",
+      "UCC": "KBS0000331",
+      "ClientName": "MITHILI MAYEKAR",
+      "BankName": "UNION BANK OF INDIA",
+      "AccountNumber": "520101198008054",
+      "reason": "No ClientKycBank matches acc=520101198008054 for client 326",
+      "availableBanks": [
+        {
+          "Id": "773",
+          "BankName": "STATE BANK OF INDIA",
+          "AccountNumber": "11020211836"
+        },
+        {
+          "Id": "774",
+          "BankName": "BANK OF INDIA",
+          "AccountNumber": "100510100014561"
+        },
+        {
+          "Id": "775",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100682989702"
+        },
+        {
+          "Id": "776",
+          "BankName": "PUNJAB NATIONAL BANK",
+          "AccountNumber": "4004001500010775"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "1646475",
+      "UCC": 3027,
+      "ClientName": "AMRUTA KARAMBELKAR",
+      "BankName": "ICICI BANK LIMITED",
+      "AccountNumber": "003501551296",
+      "reason": "No ClientAccount for UCC=3027"
+    },
+    {
+      "BSEMandateId": "1672654",
+      "UCC": "CARSONCAR",
+      "ClientName": "CARSON PETER CARMELLO",
+      "BankName": "UNION BANK OF INDIA",
+      "AccountNumber": "520121001244562",
+      "reason": "No ClientKycBank matches acc=520121001244562 for client 201",
+      "availableBanks": [
+        {
+          "Id": "453",
+          "BankName": "STATE BANK OF INDIA",
+          "AccountNumber": "32112265216"
+        },
+        {
+          "Id": "454",
+          "BankName": "STATE BANK OF INDIA",
+          "AccountNumber": "32112269049"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "1937673",
+      "UCC": 8,
+      "ClientName": "AMARNATH BANAMALI GHOSH",
+      "BankName": "STATE BANK OF INDIA",
+      "AccountNumber": "67101254319",
+      "reason": "No ClientAccount for UCC=8"
+    },
+    {
+      "BSEMandateId": "2197766",
+      "UCC": "PUSHPADESS",
+      "ClientName": "PUSHPA GOPAL DESSAI",
+      "BankName": "BANK OF BARODA",
+      "AccountNumber": "014310003945",
+      "reason": "No ClientKycBank matches acc=014310003945 for client 181",
+      "availableBanks": [
+        {
+          "Id": "387",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "00591050046635"
+        },
+        {
+          "Id": "388",
+          "BankName": "BANK OF INDIA",
+          "AccountNumber": "102010110000327"
+        },
+        {
+          "Id": "389",
+          "BankName": "ICICI BANK LIMITED",
+          "AccountNumber": "001501500015"
+        },
+        {
+          "Id": "390",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100356268768"
+        },
+        {
+          "Id": "391",
+          "BankName": "ICICI BANK LIMITED",
+          "AccountNumber": "001501500015"
+        },
+        {
+          "Id": "392",
+          "BankName": "IDFC First Bank Ltd",
+          "AccountNumber": "10048981426"
+        },
+        {
+          "Id": "393",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "83960100017070"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "2231765",
+      "UCC": "SANTOSHKEN",
+      "ClientName": "SANTOSH RAVINDRANATH KENKRE",
+      "BankName": "BANK OF BARODA",
+      "AccountNumber": "014313001110",
+      "reason": "No ClientKycBank matches acc=014313001110 for client 280",
+      "availableBanks": [
+        {
+          "Id": "663",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100232523879"
+        },
+        {
+          "Id": "664",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "83960400000423"
+        },
+        {
+          "Id": "665",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100022198570"
+        },
+        {
+          "Id": "666",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100022198570"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "2323240",
+      "UCC": "FELIADSOUZ",
+      "ClientName": "FELIA RAZIA DSOUZA",
+      "BankName": "BANK OF BARODA",
+      "AccountNumber": "111410001460",
+      "reason": "No ClientKycBank matches acc=111410001460 for client 191",
+      "availableBanks": [
+        {
+          "Id": "435",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "88830100001237"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "2365718",
+      "UCC": 3051,
+      "ClientName": "GAYATRI HEMANT VORA",
+      "BankName": "ICICI BANK LIMITED",
+      "AccountNumber": "002001016508",
+      "reason": "No ClientAccount for UCC=3051"
+    },
+    {
+      "BSEMandateId": "5553743",
+      "UCC": "KBS0000407",
+      "ClientName": "KALYANI KAILASH GAJBHIYE",
+      "BankName": "ICICI BANK LIMITED",
+      "AccountNumber": "699101501839",
+      "reason": "No ClientKycBank matches acc=699101501839 for client 687",
+      "availableBanks": [
+        {
+          "Id": "1443",
+          "BankName": "BANK OF INDIA",
+          "AccountNumber": "011710110002267"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "3062602",
+      "UCC": "ALBINOFERN",
+      "ClientName": "ALBINO DOMINGO FERNANDES",
+      "BankName": "UNION BANK OF INDIA",
+      "AccountNumber": "520121001007821",
+      "reason": "No ClientKycBank matches acc=520121001007821 for client 173",
+      "availableBanks": [
+        {
+          "Id": "366",
+          "BankName": "STATE BANK OF INDIA",
+          "AccountNumber": "20414593570"
+        },
+        {
+          "Id": "367",
+          "BankName": "INDIAN OVERSEAS BANK",
+          "AccountNumber": "053801000012192"
+        },
+        {
+          "Id": "368",
+          "BankName": "STATE BANK OF INDIA",
+          "AccountNumber": "40417047879"
+        },
+        {
+          "Id": "369",
+          "BankName": "STATE BANK OF INDIA",
+          "AccountNumber": "37057957493"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "5898481",
+      "UCC": "KBS0000489",
+      "ClientName": "KRISHNA A PAI VERNEKAR",
+      "BankName": "HDFC BANK",
+      "AccountNumber": "011110100007746",
+      "reason": "No ClientKycBank matches acc=011110100007746 for client 380",
+      "availableBanks": [
+        {
+          "Id": "870",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "006001100009654"
+        },
+        {
+          "Id": "871",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "04940100008756"
+        },
+        {
+          "Id": "872",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "006001100009654"
+        },
+        {
+          "Id": "873",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100617634669"
+        },
+        {
+          "Id": "2663",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "03731000022698"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "5898483",
+      "UCC": "KBS0000491",
+      "ClientName": "NIRMALA ANANT PAI VERNEKAR",
+      "BankName": "HDFC BANK",
+      "AccountNumber": "011110100003794",
+      "reason": "No ClientKycBank matches acc=011110100003794 for client 380",
+      "availableBanks": [
+        {
+          "Id": "870",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "006001100009654"
+        },
+        {
+          "Id": "871",
+          "BankName": "BANK OF BARODA",
+          "AccountNumber": "04940100008756"
+        },
+        {
+          "Id": "872",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "006001100009654"
+        },
+        {
+          "Id": "873",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "50100617634669"
+        },
+        {
+          "Id": "2663",
+          "BankName": "HDFC BANK",
+          "AccountNumber": "03731000022698"
+        }
+      ]
+    },
+    {
+      "BSEMandateId": "20018877",
+      "UCC": "KBS0001256",
+      "ClientName": "AARTI KUMAR",
+      "BankName": "CITI BANK",
+      "AccountNumber": "5004376449",
+      "reason": "DB row already exists (double-check)"
+    },
+    {
+      "BSEMandateId": "3708747",
+      "UCC": "KBS0000129",
+      "ClientName": "Sunil Vasant Pagare",
+      "BankName": "CITI BANK",
+      "AccountNumber": "5476351113",
+      "reason": "DB row already exists (double-check)"
+    },
+    {
+      "BSEMandateId": "6200857",
+      "UCC": "KBS0000534",
+      "ClientName": "SOURABH KUMAR",
+      "BankName": "CITI BANK",
+      "AccountNumber": "5338031818",
+      "reason": "DB row already exists (double-check)"
+    },
+    {
+      "BSEMandateId": "6396642",
+      "UCC": "KBS0000576",
+      "ClientName": "VIHA AMIT MEHTA",
+      "BankName": "HDFC BANK",
+      "AccountNumber": "50100117675006",
+      "reason": "DB row already exists (double-check)"
+    }
+  ]
+}

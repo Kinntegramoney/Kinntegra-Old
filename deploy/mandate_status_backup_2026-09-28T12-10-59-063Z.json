@@ -1,0 +1,13 @@
+[
+  {
+    "Id": "3845",
+    "BSEMandateId": "61220122",
+    "Status": "UNDER PROCESSING",
+    "Amount": 500000,
+    "ClientKycBankId": "2951",
+    "ClientAccountId": "2407",
+    "BankName": "BANK OF MAHARASHTRA",
+    "AccountNumber": "60386097607",
+    "BSEMandateCreatedDate": "2026-09-19T00:00:00.000Z"
+  }
+]
