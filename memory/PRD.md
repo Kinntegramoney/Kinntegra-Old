@@ -921,3 +921,15 @@ Remaining 18 skipped (needs KYC data entry from ops team — dumped to `/app/dep
 - 13 mandates whose BSE-registered bank account is not among the client's `ClientKycBank` records (KYC never captured this account — e.g. Vaid Vishwajeet Bhagat HDFC 50100392818793, Dharod family BoB 055*, Mithili Mayekar UBI, Krishna Pai Vernekar HDFC 011*, etc.).
 
 No duplicate BSEMandateIds in DB post-run. Scripts: `/app/deploy/mandate_compare_bse.js`, `apply_mandate_relink.js`, `fix_status_drift.js`, `backfill_missing_mandates.js`, `verify_backfill.js`.
+
+
+## 2026-02 — Associate Self-Verification (Approve) fix (LIVE + verified)
+- Symptom: Associate walks through the wizard, clicks Accept on the Certificate step and nothing happens / infinite spinner. Live example: Punit Bisani Huf (Associate Id 38, encrypted `3139444362537a51476e633d`, mode `externalverify`).
+- Root cause: `POST /api/associate/saveassociatebsefile` → `SaveAssociateBSEFile` builds LOI payload as `commercialData[0/1/2].CombinedValue`. `GetAssociateCommercialsByAssociateId` SP FILTERS OUT rows where `BPS=0 AND Percentage=0`, so associates whose P2P commission is unset return only 2 rows → `commercialData[2]` is undefined → `TypeError: Cannot read property 'CombinedValue' of undefined`. Cascading bug: the function has 3 sequential `try { tx.begin(); ...; tx.commit(); } catch { res.status(500) }` blocks — no rollback, no return — so the first block committed (BSE File CSV + "Associate Approved" log rows), the second crashed but responded 500, and the third never ran. Associate left in inconsistent half-approved state.
+- Fix (LIVE, `/app/kinntegra-api/app/controllers/associate.controller.js`):
+  - Rebuilt LOI data as an Id-keyed Map: `commercialByFieldId.get(1|2|3) || ''` — missing rows now render as blank on the LOI template instead of crashing.
+  - Patched all 3 catch blocks in `SaveAssociateBSEFile` to `try { await transaction.rollback(); } catch(_){}`, guard `res.status()` with `!res.headersSent`, and `return;` — no more fall-through into the next transaction block.
+- Deploy: file uploaded via Kudu VFS (HTTP 204), API restarted, warm-up 134s, health 200. Pre-patch backup at `/app/deploy/azure-fix/live-backup/associate.controller.js.pre-approvefix`.
+- Verified end-to-end against LIVE prod for Associate 38: `POST /api/associate/saveassociatebsefile` returned 200 in 12.2s, DB state after: `Associate.IsSelfVerified=true`, new AssociateDocument rows "BSE File" (223B CSV) + "Empanelment Form" (551KB PDF), new AssociateLog "Associate Approved" + "Pending for Empanelment Form". Frontend flow (Certificate → click Accept → `/associate-credientials-message`) now completes.
+- Impact bracket: 10 associates on prod currently have 3 commercial rows with P2P=0 (Ids 3, 9, 14, 27, 33, 34, 35, 36, 37, 38) — all of them would have hit the same crash on approve; now clear.
+- Test script: `/app/deploy/test_associate_approve.js` (fetches session via `POST /api/appuser/validateassociate` then calls SaveAssociateBSEFile with `x-access-token`).

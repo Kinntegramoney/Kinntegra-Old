@@ -2839,7 +2839,11 @@ exports.SaveAssociateBSEFile = async (req, res) => {
     }
     catch (err) {
         console.log(err);
-        res.status(500).send(errorMessage);
+        // ASSOCIATE-APPROVE-FIX-2026-02: rollback active tx and return so the
+        // request doesn't fall through into the next transaction block.
+        try { await transaction.rollback(); } catch (_) {}
+        if (!res.headersSent) { res.status(500).send(errorMessage); }
+        return;
     }
 
     try {
@@ -2981,7 +2985,7 @@ exports.SaveAssociateBSEFile = async (req, res) => {
         };
 
 
-        var commercialData;
+        var commercialData = [];
         const readCommercialRequest = req.app.locals.db.request();
         readCommercialRequest.input("AssociateId", cryptoEngine.ParamDecrypt(AssociateId, true));
         const resultCommercial = await readCommercialRequest.execute("GetAssociateCommercialsByAssociateId");
@@ -2989,12 +2993,17 @@ exports.SaveAssociateBSEFile = async (req, res) => {
             commercialData = resultCommercial.recordset;
         }
 
+        // ASSOCIATE-APPROVE-FIX-2026-02: GetAssociateCommercialsByAssociateId filters out rows
+        // where BPS=0 AND Percentage=0, so positional access (commercialData[0/1/2]) crashed for
+        // associates whose P2P (CommercialId=3) commission is unset. Look up by CommercialId
+        // instead so missing rows render as blank on the LOI template.
+        var commercialByFieldId = new Map(commercialData.map(c => [Number(c.CommercialId), c.CombinedValue || '']));
         let loidata = {
             EmployeeName: formData.EmployeeName,
             AssociateName: formData.AssociateName,
-            EQUITYMF: commercialData[0].CombinedValue,
-            SHORTTERMMF: commercialData[1].CombinedValue,
-            P2P: commercialData[2].CombinedValue,
+            EQUITYMF: commercialByFieldId.get(1) || '',
+            SHORTTERMMF: commercialByFieldId.get(2) || '',
+            P2P: commercialByFieldId.get(3) || '',
         }
 
         let agreedata = {
@@ -3078,7 +3087,11 @@ exports.SaveAssociateBSEFile = async (req, res) => {
     }
     catch (err) {
         console.log(err);
-        res.status(500).send(errorMessage);
+        // ASSOCIATE-APPROVE-FIX-2026-02: rollback active tx and return so the
+        // request doesn't fall through into the next transaction block.
+        try { await transaction.rollback(); } catch (_) {}
+        if (!res.headersSent) { res.status(500).send(errorMessage); }
+        return;
     }
 
     try {
@@ -3101,7 +3114,10 @@ exports.SaveAssociateBSEFile = async (req, res) => {
         res.status(200).send({ Status: true, Message: "", Data: AssociateId });
     } catch (err) {
         console.log(err);
-        res.status(500).send(errorMessage);
+        // ASSOCIATE-APPROVE-FIX-2026-02: rollback active tx to avoid dangling state.
+        try { await transaction.rollback(); } catch (_) {}
+        if (!res.headersSent) { res.status(500).send(errorMessage); }
+        return;
     }
 
 };
