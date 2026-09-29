@@ -933,3 +933,16 @@ No duplicate BSEMandateIds in DB post-run. Scripts: `/app/deploy/mandate_compare
 - Verified end-to-end against LIVE prod for Associate 38: `POST /api/associate/saveassociatebsefile` returned 200 in 12.2s, DB state after: `Associate.IsSelfVerified=true`, new AssociateDocument rows "BSE File" (223B CSV) + "Empanelment Form" (551KB PDF), new AssociateLog "Associate Approved" + "Pending for Empanelment Form". Frontend flow (Certificate → click Accept → `/associate-credientials-message`) now completes.
 - Impact bracket: 10 associates on prod currently have 3 commercial rows with P2P=0 (Ids 3, 9, 14, 27, 33, 34, 35, 36, 37, 38) — all of them would have hit the same crash on approve; now clear.
 - Test script: `/app/deploy/test_associate_approve.js` (fetches session via `POST /api/appuser/validateassociate` then calls SaveAssociateBSEFile with `x-access-token`).
+
+
+## 2026-02 — Associate Approve spinner (Round 2 — chained notification failure fix) LIVE + verified
+- Symptom (continuation): after the SaveAssociateBSEFile fix, associate still saw an infinite spinner on ACCEPT because the frontend chains a second call `SendSelfNotificationSupervisor` which was returning HTTP 500. The inner subscribe has no error handler, so `isBusy` never resets.
+- Root causes in `associate.controller.js :: SendSelfNotificationSupervisor`:
+  1. `notificationAppUsers = readResult.recordset;` was written without `var/let/const` → implicit global carried over between requests; if the current request's SP returned empty, the loop iterated on stale data.
+  2. `notificationEngine.SendRealCommunicationMessage(...)` → `io.connect(REAL_COMM_LINK, ...)` can throw synchronously on transient TLS/DNS glitches against `rcomm.kinntegra.co.in`; that exception unwound past the successful notification insert and into the outer catch, returning 500 even though the DB row was already committed.
+  3. `err.message.includes("UK_")` inside the catch throws when `err` has no `message` (double-fault path).
+- Fix (LIVE, `/app/kinntegra-api/app/controllers/associate.controller.js`):
+  - Added `var notificationAppUsers = [];` at the top of the function.
+  - Wrapped `SendRealCommunicationMessage(...)` in `try { ... } catch (_) {}` — socket transient failure is non-fatal for the acknowledgment API.
+  - Guarded outer catch with `err && err.message && err.message.includes("UK_")` and `!res.headersSent` before writing 500.
+- Deploy: file uploaded via Kudu VFS (204), full app stop+start cycle to force fresh container, health 200. Combined verification: `POST /api/associate/saveassociatebsefile` → 200 in 7.6s; chained `POST /api/associate/sendselfnotificationsupervisor` → 200 in 1s. Notification row inserted, no 500. Frontend spinner will now clear and navigate to `associate-credientials-message`.

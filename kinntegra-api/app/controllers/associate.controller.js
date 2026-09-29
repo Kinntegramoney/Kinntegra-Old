@@ -3568,6 +3568,7 @@ exports.SendSelfNotificationSupervisor = async (req, res) => {
     try {
         var associateName = '';
         var dataItem;
+        var notificationAppUsers = [];  // ASSOCIATE-APPROVE-FIX-2026-02: declare local instead of leaking via implicit global
 
         const readRequest = req.app.locals.db.request();
         readRequest.input("AssociateId", cryptoEngine.ParamDecrypt(AssociateId, true));
@@ -3611,7 +3612,7 @@ exports.SendSelfNotificationSupervisor = async (req, res) => {
                     RecordType: 'General'
                 };
 
-                notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData));
+                try { notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData)); } catch (_) { /* socket transient failure is non-fatal */ }
             }
 
             res.status(200).send({ Status: true, Message: "Notification saved successfully.", Data: null });
@@ -3623,9 +3624,9 @@ exports.SendSelfNotificationSupervisor = async (req, res) => {
     catch (err) {
         console.log(err);
 
-        if (err.message.includes("UK_")) { errorMessage = "Duplicate record. Record already exists."; }
+        if (err && err.message && err.message.includes("UK_")) { errorMessage = "Duplicate record. Record already exists."; }
 
-        res.status(500).send(errorMessage);
+        if (!res.headersSent) { res.status(500).send(errorMessage); }
     }
 };
 
