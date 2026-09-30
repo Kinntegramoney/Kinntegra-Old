@@ -946,3 +946,13 @@ No duplicate BSEMandateIds in DB post-run. Scripts: `/app/deploy/mandate_compare
   - Wrapped `SendRealCommunicationMessage(...)` in `try { ... } catch (_) {}` — socket transient failure is non-fatal for the acknowledgment API.
   - Guarded outer catch with `err && err.message && err.message.includes("UK_")` and `!res.headersSent` before writing 500.
 - Deploy: file uploaded via Kudu VFS (204), full app stop+start cycle to force fresh container, health 200. Combined verification: `POST /api/associate/saveassociatebsefile` → 200 in 7.6s; chained `POST /api/associate/sendselfnotificationsupervisor` → 200 in 1s. Notification row inserted, no 500. Frontend spinner will now clear and navigate to `associate-credientials-message`.
+
+
+## 2026-02 — Client Introduction: SuperAdmin can now reassign Associate (LIVE + verified)
+- Symptom: On `/client-introduction/.../edit`, clicking the top-right Edit button unlocked every field except the top ASSOCIATE NAME dropdown — SuperAdmin could not change the client's assigned associate.
+- Root cause: line 35 of `client-introduction.component.html` had `disabled="true"` hardcoded on the associate `<ng-select>` — not bound to `isEdit`, so no click could flip it.
+- Fix (LIVE, `/app/kinntegra-webapp/src/app/views/client-introduction/`):
+  - `.ts`: imported `AppGlobalService`, added `isSuperUser: boolean` and initialise it in `ngOnInit` via `(AppGlobalService.CurrentUserRole || '').toString().toLowerCase() === 'sa'`.
+  - `.html` (line 35): replaced `disabled="true"` with `[disabled]="!isEdit || !isSuperUser"` — dropdown enables only when the SuperAdmin has clicked Edit. Sub Brokers in edit mode still can't reassign the associate.
+- Deploy: `ng build --configuration=production` (58s), zipdeploy to `kinntegrawebapp` via Kudu (HTTP 200 / 15.8s), new bundle `main-4THD4AWE.js` live at https://www.kinntegra.co.in. Compiled binding present: `p("disabled",!a.isEdit||!a.isSuperUser)`.
+- Verified via Playwright as SUPERADMIN → login → navigate to Fali Adi Unwalla's edit page (ClientId 915) → click Edit → associate `<ng-select>` no longer has `ng-select-disabled` class (`hasNgSelectDisabled: False`); dropdown becomes clickable and options list of associates appears.

@@ -32,7 +32,7 @@
 
                         <div class="form-control ng-select-form-control">
                           <ng-select [(ngModel)]="objClient.AssociateId" name="associate"
-                            (change)="onAssociateChanged()" disabled="true" appendTo="body" [dropdownPosition]="'bottom'">
+                            (change)="onAssociateChanged()" [disabled]="!isEdit || !isSuperUser" appendTo="body" [dropdownPosition]="'bottom'">
                             <ng-option *ngFor="let associate of associates"
                               [value]="associate.Id">{{associate.Name}}</ng-option>
                           </ng-select>

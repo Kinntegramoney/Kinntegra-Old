@@ -23,6 +23,7 @@ import { AlertDialogComponent } from '../../templates/alert-dialog/alert-dialog.
 import { ResourceLoader } from '@angular/compiler';
 import { LeadService } from '../../services/lead.service';
 import { AppCryptoService } from '../../services/app-crypto.service';
+import { AppGlobalService } from '../../services/app-global.service';
 
 @Component({
   selector: 'app-client-introduction',
@@ -66,6 +67,8 @@ export class ClientIntroductionComponent implements OnInit {
   activeCompanyTab: number = -1;
   showEdit: boolean = false;
   isEdit: boolean = false;
+  // CLIENT-INTRO-EDIT-FIX-2026-02: allow only SuperAdmin (role code 'sa') to reassign the Associate on an existing client
+  isSuperUser: boolean = false;
   isBusy!: boolean;
   oldSelfMemberName: string = '';
   oldFamilyName: string = '';
@@ -87,6 +90,8 @@ export class ClientIntroductionComponent implements OnInit {
   }
 
   ngOnInit() {
+    // CLIENT-INTRO-EDIT-FIX-2026-02: capture role once so template can gate the Associate dropdown
+    this.isSuperUser = (AppGlobalService.CurrentUserRole || '').toString().toLowerCase() === 'sa';
     const current = new Date();
     this.minDate = { year: 1900, month: 1, day: 1 };
     this.maxDate = { year: current.getFullYear(), month: current.getMonth() + 1, day: current.getDate() };
