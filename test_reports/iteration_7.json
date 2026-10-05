@@ -1,0 +1,84 @@
+{
+  "summary": "Smoke + regression tested the new Auto-Resolve Orphan Folios feature against live Azure SQL via https://api.kinntegra.co.in and https://www.kinntegra.co.in (preview URL frontend is CORS-blocked — Angular build bakes BASE_API_URL to the production api, so UI must be exercised on the prod domain, same approach iteration_6 used). RESULTS: Button + modal wiring, data-testids, auth guard, commit-safety, and the Folio Transfer grid regression all PASS. CRITICAL BLOCKER: GET /api/mismatchcases/autoresolvepreview returns HTTP 504 Gateway Timeout after ~240s against live DB — the stored procedure dbo.GetAutoResolvableOrphanFolios does not finish within the Azure Front Door gateway timeout, so the modal NEVER opens for the user. The feature is non-functional end-to-end on production right now. Proposal count OBSERVED = N/A (endpoint timed out before returning data).",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/mismatchcases/autoresolvepreview",
+        "issue": "Returns 504 Gateway Timeout after ~240s against live Azure SQL. The SP dbo.GetAutoResolvableOrphanFolios is too slow — needs query optimisation (indexes on FeedTransactionUccFolio.Ucc / FolioNumber, FeedBSEOrderStatus.FolioNumber, FeedCamsWbr2.scanrefno, ClientTransactionAllocation.BSEOrderId; or pre-filter / batch the join). Modal cannot open because the preview call never succeeds. Observed consistently on two sequential attempts.",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "POST /api/mismatchcases/autoresolvecommit",
+        "issue": "Not exercised (per user request — would mutate live FeedTransactionUccFolio). Only empty-payload validation path tested: returns 400 as expected. Note: the controller returns 500 on any SP error with the raw string 'Error while applying auto-resolve.' instead of a structured {Status:false, Message:...} payload — inconsistent with the rest of the API."
+      },
+      {
+        "endpoint": "GET /api/mismatchcases/autoresolvepreview",
+        "issue": "Error response is plain-text 'Error while fetching auto-resolve preview.' with 500, not the standard {Status:false, Message:...} shape used elsewhere. Frontend's error branch therefore shows no toast/message to the user — it just silently resets autoResolveBusy. UX regression."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "FolioTransferComponent.openAutoResolve",
+        "issue": "On preview-API failure (currently 504), the error callback only sets autoResolveBusy=false and shows NO user-visible feedback. The user clicks the button, waits 4 minutes, and nothing happens — no toast, no modal, no error banner. Add an error toast/alert.",
+        "selector": "[data-testid=\"auto-resolve-btn\"]",
+        "priority": "HIGH"
+      },
+      {
+        "component": "FolioTransferComponent",
+        "issue": "No visible loading indicator on the Auto-Resolve button while autoResolveBusy=true. Users can double-click and fire multiple 240s requests.",
+        "selector": "[data-testid=\"auto-resolve-btn\"]",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Open Auto-Resolve modal",
+        "issue": "Clicking the button triggers GET /api/mismatchcases/autoresolvepreview which 504s. Modal never opens because the component only sets showAutoResolve=true inside the success branch. End-to-end feature is broken on prod.",
+        "affected_selectors": ["[data-testid=\"auto-resolve-btn\"]", "[data-testid=\"auto-resolve-modal\"]"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "/folio-transfer",
+        "issues": [
+          "Grid takes ~120s to populate against live DB (28,174 rows unpaginated). During load the UI shows 'No data to display / 0 total' with no spinner — looks like a broken page. Carryover from iteration_6; still unaddressed."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_autoresolve.py",
+    "/app/test_reports/pytest/autoresolve_results.xml",
+    "/app/backend/tests/test_folio_transfer.py"
+  ],
+  "action_items": [
+    "CRITICAL: Optimise SP dbo.GetAutoResolvableOrphanFolios so it returns within gateway timeout (~60-90s). Likely needs covering indexes on the three join keys and/or filtering FeedTransactionUccFolio to Ucc='' before joining FeedBSEOrderStatus / FeedCamsWbr2+ClientTransactionAllocation. Consider WITH (NOLOCK) and NOT EXISTS filter upfront.",
+    "HIGH: In folio-transfer.component.ts openAutoResolve() error branch, surface a user-visible error (toast/alert) when the preview call fails — currently silent.",
+    "MEDIUM: Normalise error responses from both GetAutoResolvableOrphanFolios and ApplyAutoResolveOrphanFolios controllers to {Status:false, Message:..., Data:null} shape so the SPA can render them.",
+    "LOW (carryover from iter 6): Server-side paginate /api/mismatchcases/getfoliotransfer; add a spinner on /folio-transfer while loading."
+  ],
+  "critical_code_review_comments": [
+    "mismatchcases.controller.js:2332-2347 — GetAutoResolvableOrphanFolios calls r.execute('GetAutoResolvableOrphanFolios') with no request-level timeout override. The default mssql requestTimeout + Azure Front Door gateway (~240s) causes browser-visible 504s. Set r.timeout = 230000 (or lower) so the backend returns a clean 500/503 before the gateway cuts the connection, and/or add streaming/pagination inside the SP.",
+    "mismatchcases.controller.js:2346,2363 — error branches return raw text with 500. Should return JSON {Status:false, Message:...} for frontend consistency.",
+    "folio-transfer.component.ts:102-109 — openAutoResolve() silently swallows errors. Add toastr.error(...) in the error callback and surface a loading spinner (autoResolveBusy already exists but the template doesn't appear to render a spinner on the button).",
+    "folio-transfer.component.ts:112-121 — commitAutoResolve() does not confirm with the user before mutating ~N folio rows on live DB. Add a confirm dialog (count + sample preview) before firing the POST.",
+    "Idempotency / concurrency: ApplyAutoResolveOrphanFolios takes a CSV of ids and runs them in one SP call. If two admins hit it concurrently or the same payload is retried, re-running on already-mapped folios should be a no-op; verify SP has 'WHERE Ucc = ''' guard (per /app/deploy/auto_map_orphan_folios.sql) — recommend adding integration test once perf is fixed."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_autoresolve.py (new)"
+  ],
+  "success_rate": {
+    "backend": "60% (3/5 pytest cases pass — the 2 preview-call cases time out at the gateway with 504)",
+    "frontend": "40% — button + data-testid present and clickable, grid loads (slowly), but modal never opens because preview endpoint 504s and there is no user-visible error."
+  },
+  "test_credentials": "SUPERADMIN / Password@123 / PIN 123456 (works, lands on /leads) — same as /app/memory/test_credentials.md",
+  "seed_data_creation": "None — read-only smoke test; commit endpoint intentionally NOT exercised.",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "The deployed Angular build bakes BASE_API_URL='https://api.kinntegra.co.in' into main-*.js, so the Emergent preview URL cannot drive the UI (CORS blocked). Test the UI directly on https://www.kinntegra.co.in and the backend directly on https://api.kinntegra.co.in — same two-step auth (POST /api/appuser/authenticateuser then /authenticateuserpin, x-access-token header afterwards). Pytest file at /app/backend/tests/test_autoresolve.py already has the auth fixture. The preview endpoint currently 504s — any retest needs the SP perf fix shipped first. getfoliotransfer regression still passes (28,174 rows in ~124s).",
+  "rca of the issue": "Root cause: dbo.GetAutoResolvableOrphanFolios (deployed via /app/deploy/auto_map_orphan_folios.sql) joins FeedTransactionUccFolio (where Ucc='') against both FeedBSEOrderStatus (on FolioNumber) and FeedCamsWbr2+ClientTransactionAllocation (scanrefno=BSEOrderId). On live data these feed tables have millions of rows and the SP has no supporting indexes on FolioNumber/scanrefno/BSEOrderId, so the two UNION-ed join paths take >240s — longer than the Azure Front Door gateway idle timeout, producing a 504 at the ingress BEFORE Node ever responds. Reproduction: run the pytest TestAutoResolvePreview::test_preview_returns_200 — it fails with ReadTimeout at 120s, and a manual curl with 600s timeout returned 504 at 240.9s. Mitigation: (1) create indexes IX_FeedBSEOrderStatus_FolioNumber, IX_FeedCamsWbr2_scanrefno, IX_ClientTransactionAllocation_BSEOrderId; (2) rewrite the SP to filter FeedTransactionUccFolio first (short list) then nested-loop join; (3) set request-level timeout in the controller so backend fails fast with a JSON 500 instead of letting the gateway swallow the connection; (4) have the frontend surface the error."
+}

@@ -3,7 +3,8 @@
         <div class="section-header mb-4">
             <div class="d-flex justify-content-end mb-2">
                 <button type="button" class="btn btn-primary btn-sm" (click)="openAutoResolve()" [disabled]="autoResolveBusy" data-testid="auto-resolve-btn">
-                    <i class="fa fa-magic me-1"></i> Auto-Resolve Orphan Folios
+                    <span *ngIf="autoResolveBusy" class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                    <i *ngIf="!autoResolveBusy" class="fa fa-magic me-1"></i> Auto-Resolve Orphan Folios
                 </button>
             </div>
             <app-header-right-template class="section-header"></app-header-right-template>

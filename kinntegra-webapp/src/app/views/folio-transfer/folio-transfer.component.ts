@@ -104,19 +104,45 @@ export class FolioTransferComponent {
     this.autoResolveList = [];
     this.mismatchCasesService.GetAutoResolvableOrphanFolios().subscribe((r: any) => {
       this.autoResolveBusy = false;
-      if (r && r.Status) { this.autoResolveList = (r.Data || []).map((x: any) => ({ ...x, selected: true })); this.showAutoResolve = true; }
-    }, () => { this.autoResolveBusy = false; });
+      if (r && r.Status) {
+        this.autoResolveList = (r.Data || []).map((x: any) => ({ ...x, selected: true }));
+        this.showAutoResolve = true;
+      } else {
+        this.appErrors = [{ Title: (r && r.Message) || 'Failed to fetch auto-resolve proposals. Please try again.' } as Apperrormessage];
+        const modalRef = this.modalService.open(AlertDialogComponent);
+        modalRef.componentInstance.data = this.appErrors;
+      }
+    }, () => {
+      this.autoResolveBusy = false;
+      this.appErrors = [{ Title: 'Failed to fetch auto-resolve proposals. Please try again.' } as Apperrormessage];
+      const modalRef = this.modalService.open(AlertDialogComponent);
+      modalRef.componentInstance.data = this.appErrors;
+    });
   }
   closeAutoResolve() { this.showAutoResolve = false; }
   toggleAutoResolveAll(ev: any) { this.autoResolveList.forEach(x => x.selected = ev.target.checked); }
   commitAutoResolve() {
     const picks = this.autoResolveList.filter(x => x.selected).map(x => x.Id);
     if (!picks.length) { return; }
-    this.autoResolveBusy = true;
-    this.mismatchCasesService.ApplyAutoResolveOrphanFolios({ FolioIds: picks }).subscribe((r: any) => {
-      this.autoResolveBusy = false;
-      this.showAutoResolve = false;
-      this.getFolioTransferList();
-    }, () => { this.autoResolveBusy = false; });
+    const confirmRef = this.modalService.open(ConfirmationModalComponent, { backdrop: 'static', keyboard: false });
+    confirmRef.componentInstance.Message = `Apply auto-resolve to ${picks.length} folio${picks.length === 1 ? '' : 's'}? This will map the proposed UCCs on the live production database.`;
+    confirmRef.result.then((ok: any) => {
+      if (ok !== true) { return; }
+      this.autoResolveBusy = true;
+      this.mismatchCasesService.ApplyAutoResolveOrphanFolios({ FolioIds: picks }).subscribe((r: any) => {
+        this.autoResolveBusy = false;
+        this.showAutoResolve = false;
+        const rowsUpdated = (r && r.Data && r.Data.RowsUpdated) || 0;
+        this.appErrors = [{ Title: (r && r.Status) ? `Auto-resolve complete: ${rowsUpdated} folio${rowsUpdated === 1 ? '' : 's'} mapped.` : ((r && r.Message) || 'Auto-resolve failed. No records were updated.') } as Apperrormessage];
+        const alertRef = this.modalService.open(AlertDialogComponent);
+        alertRef.componentInstance.data = this.appErrors;
+        this.getFolioTransferList();
+      }, () => {
+        this.autoResolveBusy = false;
+        this.appErrors = [{ Title: 'Auto-resolve failed. Please try again.' } as Apperrormessage];
+        const alertRef = this.modalService.open(AlertDialogComponent);
+        alertRef.componentInstance.data = this.appErrors;
+      });
+    }, () => { /* dismissed */ });
   }
 }

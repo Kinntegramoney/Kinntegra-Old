@@ -2328,10 +2328,11 @@ async function saveClientAccount(clientId, accountTypeId, hasNominee, createBSEA
         return Error(errorMessage);
     }
 };
-// AUTO-MAP-ORPHAN-FOLIOS-2026-10
+// AUTO-MAP-ORPHAN-FOLIOS-2026-10 (+ 2026-02 perf: request timeout + JSON errors)
 exports.GetAutoResolvableOrphanFolios = async (req, res) => {
     try {
         const r = req.app.locals.db.request();
+        r.timeout = 180000;
         const result = await r.execute('GetAutoResolvableOrphanFolios');
         const data = (result.recordset || []).map(x => ({
             Id: cryptoEngine.ParamEncrypt(x.Id, true),
@@ -2343,7 +2344,7 @@ exports.GetAutoResolvableOrphanFolios = async (req, res) => {
         res.status(200).send({ Status: true, Message: '', Data: data });
     } catch (err) {
         console.log(err);
-        res.status(500).send('Error while fetching auto-resolve preview.');
+        res.status(200).send({ Status: false, Message: 'Error while fetching auto-resolve preview.', Data: [] });
     }
 };
 
@@ -2351,15 +2352,16 @@ exports.ApplyAutoResolveOrphanFolios = async (req, res) => {
     try {
         const ids = (req.body && Array.isArray(req.body.FolioIds)) ? req.body.FolioIds : [];
         const decoded = ids.map(x => { try { return cryptoEngine.ParamDecrypt(x, true); } catch (_) { return null; } }).filter(x => x != null && String(x).match(/^\d+$/));
-        if (!decoded.length) { res.status(400).send('No folio ids supplied.'); return; }
+        if (!decoded.length) { res.status(200).send({ Status: false, Message: 'No folio ids supplied.', Data: null }); return; }
         const csv = decoded.join(',');
         const r = req.app.locals.db.request();
+        r.timeout = 180000;
         r.input('FolioIdsCsv', csv);
         const result = await r.execute('ApplyAutoResolveOrphanFolios');
         const row = (result.recordset && result.recordset[0]) || { RowsUpdated: 0, Message: 'OK' };
         res.status(200).send({ Status: row.RowsUpdated > 0, Message: row.Message, Data: { RowsUpdated: row.RowsUpdated } });
     } catch (err) {
         console.log(err);
-        res.status(500).send('Error while applying auto-resolve.');
+        res.status(200).send({ Status: false, Message: 'Error while applying auto-resolve.', Data: null });
     }
 };
