@@ -17,6 +17,9 @@ module.exports = app => {
     router.post("/savefoliotransfer", auth, mismatchCases.SaveClientFolioTransfer);
     router.get("/mismatchunits", auth, mismatchCases.GetFeedTransactionMismatchUnits);
     router.post("/savemultibroker", auth, mismatchCases.SaveFeedTransactionMultiBroker);
+    // AUTO-MAP-ORPHAN-FOLIOS-2026-10
+    router.get("/autoresolvepreview", auth, mismatchCases.GetAutoResolvableOrphanFolios);
+    router.post("/autoresolvecommit", auth, mismatchCases.ApplyAutoResolveOrphanFolios);
 
     app.use("/api/mismatchcases", router);
 };

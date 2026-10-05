@@ -1,0 +1,32 @@
+{
+  "summary": "Verified the Azure SQL SP fix for dbo.GetFeedTransactionUccFolioTransfer (ProductFolio added to GROUP BY) end-to-end against live production (api.kinntegra.co.in + www.kinntegra.co.in). Backend: all 7 pytest cases PASS. GET /api/mismatchcases/getfoliotransfer now returns 28,174 rows total; UCC KBS0001381 (Kishor Kanji Thakkar) has 11 rows (was 2); folio 9109529195 with ProductCode 116MPRG is present under KBS0001381; no duplicate (Ucc,Folio,Product) rows; regression spot-check UCCs KBS0000907 (80 rows) and KBS0000150 (76 rows) still return folios cleanly. Frontend: login via /signin (SUPERADMIN / Password@123 / PIN 123456) works, /folio-transfer loads 28,174 total rows (previously would have been truncated by the SP dedup bug), and searching 'Kishor Kanji' now returns 18 rows across pages 1-2 (previously ~2). The specific folio number 9109529195 could not be visually scraped out of the mat-select 'Multiple Folios Available' panels because programmatic clicks did not open the Material panel reliably, but the backend payload that feeds this page provably contains the folio.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/folio-transfer", "issues": ["Search box filters FirstHolderName/SecondHolderName/ThirdHolderName/GuardianName/PANs + SubBrokerCode, but NOT Ucc. Users typing a UCC like 'KBS0001381' get 0 results and may think a folio is missing (same confusion that triggered this ticket). Low-risk UX improvement: add res.Ucc to the search filter in folio-transfer.component.ts searchClientRecord()."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_folio_transfer.py",
+    "/app/test_reports/pytest/folio_transfer_results.xml"
+  ],
+  "action_items": [
+    "Optional UX: include Ucc in the client-side search filter on /folio-transfer so users can search by UCC code.",
+    "No functional action required — SP fix is confirmed working on live DB."
+  ],
+  "critical_code_review_comments": [
+    "mismatchcases.controller.js GetFeedTransactionUccFolioTransfer: errorMessage in the catch block is undefined (uses the module-wide shared variable pattern) — minor code smell but behaviour-wise returns 500 either way.",
+    "Front-end search filter omits the Ucc field; this is exactly the symptom users hit when trying to locate a folio by broker code — consider adding Ucc.",
+    "Response payload for /api/mismatchcases/getfoliotransfer is 28k rows / several MB, delivered unpaginated. Takes ~75-105s to render in the SPA. Server-side pagination/search would scale better."
+  ],
+  "updated_files": ["/app/backend/tests/test_folio_transfer.py"],
+  "success_rate": {"backend": "100% (7/7 pytest cases pass)", "frontend": "Verified - login OK, page loads 28,174 rows, 'Kishor Kanji' search returns 18 rows (SP fix observable); folio-level DOM scrape blocked by mat-select panel open behaviour but backend payload confirmed."},
+  "test_credentials": "SUPERADMIN / Password@123 / PIN 123456 (works, lands on /leads)",
+  "seed_data_creation": "None - read-only tests against live DB.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend: /app/backend/tests/test_folio_transfer.py is a self-contained pytest suite hitting live prod. Takes ~65s. It logs in via POST /api/appuser/authenticateuser then /authenticateuserpin, then calls GET /api/mismatchcases/getfoliotransfer with x-access-token header. Confirmed UCC KBS0001381 has 11 rows and folio 9109529195 (ProductCode 116MPRG) is present. Frontend search on /folio-transfer must use holder name (e.g. 'Kishor Kanji') NOT the UCC — the client-side filter does not include Ucc.",
+  "rca of the issue": "Live Azure SQL SP dbo.GetFeedTransactionUccFolioTransfer grouped by (Ucc, FirstHolderPan, SecondHolderPan, ThirdHolderPan, GuardianPan, Nominee1FLName, Nominee2FLName, Nominee3FLName) and kept only MAX(Id) per group. When the same investor held multiple product-folios across AMCs with identical PAN+Nominee tuples, dedup collapsed them to one survivor, hiding the other folios (e.g. 9109529195 under 116MPRG for KBS0001381). Fix: ALTER PROCEDURE added ProductFolio to the GROUP BY (deployed via /app/deploy/apply_folio_fix.js, backup at /app/deploy/azure-fix/live-backup/GetFeedTransactionUccFolioTransfer.pre-foliogroup-*.sql). Post-fix verification: KBS0001381 row count went from 2 to 11, folio 9109529195 now returned, total payload grew to 28,174 rows, no duplicate (Ucc,Folio,Product) triples."
+}

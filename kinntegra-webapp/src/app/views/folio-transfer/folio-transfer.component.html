@@ -1,6 +1,11 @@
 <div class="main">
     <div class="container-fluid">
         <div class="section-header mb-4">
+            <div class="d-flex justify-content-end mb-2">
+                <button type="button" class="btn btn-primary btn-sm" (click)="openAutoResolve()" [disabled]="autoResolveBusy" data-testid="auto-resolve-btn">
+                    <i class="fa fa-magic me-1"></i> Auto-Resolve Orphan Folios
+                </button>
+            </div>
             <app-header-right-template class="section-header"></app-header-right-template>
         </div>
         <div class="row">
@@ -122,4 +127,36 @@
             <div [ngbNavOutlet]="nav" class="mt-2"></div>
         </div>
     </div>
+</div>
+<!-- AUTO-MAP-ORPHAN-FOLIOS-2026-10 preview modal -->
+<div class="modal fade show" style="display:block;background:rgba(0,0,0,0.5)" *ngIf="showAutoResolve" data-testid="auto-resolve-modal">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Auto-Resolve Orphan Folios ({{autoResolveList.length}} proposals)</h5>
+        <button type="button" class="btn-close" (click)="closeAutoResolve()" data-testid="auto-resolve-close"></button>
+      </div>
+      <div class="modal-body" style="max-height:60vh;overflow:auto">
+        <table class="table table-sm table-striped">
+          <thead><tr><th><input type="checkbox" checked (change)="toggleAutoResolveAll($event)" data-testid="auto-resolve-all"></th><th>Folio</th><th>Scheme</th><th>Holder</th><th>Proposed UCC</th><th>Sub Broker</th><th>Source</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let r of autoResolveList">
+              <td><input type="checkbox" [(ngModel)]="r.selected"></td>
+              <td>{{r.FolioNumber}}</td>
+              <td>{{r.FundDescription}}</td>
+              <td>{{r.FirstHolderName}}</td>
+              <td><b>{{r.ProposedUcc}}</b></td>
+              <td>{{r.ProposedSubBrokerCode}}</td>
+              <td><span class="badge bg-info">{{r.MatchSource}}</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <div *ngIf="!autoResolveList.length" class="text-center text-muted">No orphan folios can be auto-resolved right now.</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="closeAutoResolve()">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="commitAutoResolve()" [disabled]="autoResolveBusy || !autoResolveList.length" data-testid="auto-resolve-commit">Apply Selected</button>
+      </div>
+    </div>
+  </div>
 </div>

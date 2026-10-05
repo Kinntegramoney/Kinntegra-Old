@@ -29,6 +29,10 @@ export class FolioTransferComponent {
   objSearchKeyword: string = '';
   objFolioTransaferList: any = [];
   objFolioTransferListAll: any = [];
+  // AUTO-MAP-ORPHAN-FOLIOS-2026-10
+  autoResolveList: any[] = [];
+  showAutoResolve: boolean = false;
+  autoResolveBusy: boolean = false;
 
   constructor(
     private modalService: NgbModal,
@@ -93,5 +97,26 @@ export class FolioTransferComponent {
         this.objFolioTransaferList = [...filterResult1];
         break;
     }
+  }
+
+  openAutoResolve() {
+    this.autoResolveBusy = true;
+    this.autoResolveList = [];
+    this.mismatchCasesService.GetAutoResolvableOrphanFolios().subscribe((r: any) => {
+      this.autoResolveBusy = false;
+      if (r && r.Status) { this.autoResolveList = (r.Data || []).map((x: any) => ({ ...x, selected: true })); this.showAutoResolve = true; }
+    }, () => { this.autoResolveBusy = false; });
+  }
+  closeAutoResolve() { this.showAutoResolve = false; }
+  toggleAutoResolveAll(ev: any) { this.autoResolveList.forEach(x => x.selected = ev.target.checked); }
+  commitAutoResolve() {
+    const picks = this.autoResolveList.filter(x => x.selected).map(x => x.Id);
+    if (!picks.length) { return; }
+    this.autoResolveBusy = true;
+    this.mismatchCasesService.ApplyAutoResolveOrphanFolios({ FolioIds: picks }).subscribe((r: any) => {
+      this.autoResolveBusy = false;
+      this.showAutoResolve = false;
+      this.getFolioTransferList();
+    }, () => { this.autoResolveBusy = false; });
   }
 }
