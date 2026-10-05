@@ -1,0 +1,51 @@
+{
+  "summary": "Retested Auto-Resolve Orphan Folios after SQL perf-index fix + controller/UI rewrite. ALL CRITICAL PATHS PASS. GET /api/mismatchcases/autoresolvepreview now returns HTTP 200 in ~2.7s (previously 504 Gateway Timeout at ~240s) and returns exactly 347 proposals — matching the expected live-DB count. End-to-end UI validated on https://www.kinntegra.co.in: login (SUPERADMIN/Password@123/PIN 123456) -> /leads -> /folio-transfer. Auto-Resolve button present with data-testid, becomes disabled with .spinner-border visible on click, modal opens showing 347 proposals, Cancel closes modal with ZERO extra API calls, re-opening works, 'Apply Selected' triggers the new ConfirmationModal with exact text 'Apply auto-resolve to 347 folios? This will map the proposed UCCs on the live production database.' + NO/YES buttons, dismissed without firing any commit (0 POSTs to /autoresolvecommit as required). Folio Transfer grid regression also passes: 28,174 rows loaded (slow, took ~70+ seconds to populate on the page, but data arrives). Backend pytest: 5/5 pass.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/mismatchcases/autoresolvecommit",
+        "issue": "Validation path returns HTTP 200 with {Status:false, Message:'No folio ids supplied.', Data:null} on empty payload. Shape is now consistent (good) but 200 OK for an input-validation error is semantically wrong — should be 400 to let interceptors / monitors treat it as a client error. (Not blocking; the frontend reads Status flag.)"
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "/folio-transfer",
+        "issues": [
+          "Grid shows 'No data to display / 0 total' for ~60-120 seconds while /api/mismatchcases/getfoliotransfer loads a ~168 MB JSON of 28,174 rows. No spinner is shown during this window — the user cannot distinguish 'loading' from 'empty data'. Carryover from iter_6/iter_7, still unaddressed. Not blocking Auto-Resolve feature but hurts UX of the host page."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_autoresolve.py",
+    "/app/test_reports/pytest/autoresolve_results.xml",
+    "/app/backend/tests/test_folio_transfer.py"
+  ],
+  "action_items": [
+    "LOW: Change POST /autoresolvecommit empty-payload response from HTTP 200 to 400 (keep same JSON body shape).",
+    "LOW (carryover): Add a loading spinner / skeleton on /folio-transfer grid while /api/mismatchcases/getfoliotransfer is in flight; consider server-side pagination to avoid 168 MB payload."
+  ],
+  "critical_code_review_comments": [
+    "mismatchcases.controller.js:2331-2370 — perf-fix controller is now correct: r.timeout=180000 and JSON {Status,Message,Data} error shape. SP returns in ~2.7s warm thanks to the two covering indexes.",
+    "folio-transfer.component.ts/html — spinner on button, AlertDialog on error, and ConfirmationModal before commit are all wired correctly (verified end-to-end).",
+    "Dead code / consistency: autoresolvecommit returns 200 for validation failures. Prefer HTTP 400 for client-side validation errors to align with REST conventions and keep APM alerting accurate."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_autoresolve.py (updated: streamed folio-transfer regression to avoid 168 MB IncompleteRead; relaxed commit-empty-payload assertion to accept new JSON {Status:false} shape)"
+  ],
+  "success_rate": {
+    "backend": "100% (5/5 pytest cases pass; preview endpoint 200 in 2.7s with 347 proposals)",
+    "frontend": "100% on Auto-Resolve feature (button, spinner, modal, cancel, reopen, confirmation dialog, dismiss, no commit fired). /folio-transfer host grid eventually loads 28,174 rows but with no spinner during the long load (pre-existing minor UX issue)."
+  },
+  "test_credentials": "SUPERADMIN / Password@123 / PIN 123456 (works, lands on /leads).",
+  "seed_data_creation": "None — strictly read-only smoke. Commit endpoint deliberately NOT exercised with real payload.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "The Angular bundle on live (main-OJBZDBXF.js) bakes BASE_API_URL='https://api.kinntegra.co.in', so UI tests must run on https://www.kinntegra.co.in (not the Emergent preview URL — CORS blocked). Two-step auth: POST /api/appuser/authenticateuser (UserName/Password) -> POST /api/appuser/authenticateuserpin (Token/Pin) -> use x-access-token header. Pytest fixture already handles this. getfoliotransfer returns ~168 MB on live — always stream the response (requests.get with stream=True) or you will hit IncompleteRead. Perf indexes IX_FeedBSEOrderStatus_FolioNumber + IX_FeedCamsWbr2_folio_no are in production. autoresolvepreview is now ~2.7s warm, 347 rows. Confirmation dialog uses literal text 'Apply auto-resolve to {N} folios? This will map the proposed UCCs on the live production database.' with NO/YES buttons (NO = dismiss, YES = commits to live DB — never click YES in tests).",
+  "rca of the issue": "Previous iter_7 blocker (504 on autoresolvepreview) is RESOLVED. Root cause was missing SQL indexes on the SP's join keys; the two covering indexes applied to live Azure SQL (IX_FeedBSEOrderStatus_FolioNumber INCLUDE ClientCode,SubBrokerCode and IX_FeedCamsWbr2_folio_no INCLUDE scanrefno) dropped SP exec time from ~240s to ~5s warm. Combined with controller's r.timeout=180000 and the frontend's spinner + AlertDialog + ConfirmationModal, the full feature is now production-ready. Verified live: HTTP 200 preview with 347 proposals, modal renders, commit gated behind confirmation dialog, 0 unintended mutations."
+}

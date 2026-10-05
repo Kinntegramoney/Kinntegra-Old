@@ -985,3 +985,32 @@ No duplicate BSEMandateIds in DB post-run. Scripts: `/app/deploy/mandate_compare
 - At the top of the Resend inner try, if `gate.required && !admin approved` → re-notify SuperAdmin and return 200 with message "Trade re-sent to SuperAdmin for verification." Otherwise fall through to existing per-type client-email logic. The earlier Sell-only patch was collapsed into this universal guard.
 - Deployed via Kudu VFS (HTTP 204), `node --check` passed, Azure webapp restarted, health 200. Backup at `/app/deploy/azure-fix/live-backup/transaction.controller.js.pre-universalguard-20261005T051329`.
 - Historical audit: `/app/deploy/audit_admin_bypass.js` found 134 trades since 2026-01 that reached a client-visible state (Processing / Completed / Rejected) WITHOUT an "Approved By Admin" log while being Custom Sell / Custom Buy Lumpsum / Custom Buy SIP — same pattern as Kavita's. Trade IDs dumped to the audit output; Ops/Compliance to review the sample.
+
+## 2026-02 — Auto-Resolve Orphan Folios: perf fix + UX polish (LIVE, VERIFIED)
+Follow-up to prior fork's Auto-Resolve deployment that was never tested. iteration_7.json caught a CRITICAL
+blocker — GET /api/mismatchcases/autoresolvepreview 504'd at ~240s against live Azure SQL because
+dbo.GetAutoResolvableOrphanFolios had no supporting indexes on the join keys.
+FIX APPLIED (LIVE, reversible):
+- Azure SQL indexes (ONLINE=ON, PAGE compression, additive): IX_FeedBSEOrderStatus_FolioNumber INCLUDE
+  (ClientCode,SubBrokerCode) and IX_FeedCamsWbr2_folio_no INCLUDE (scanrefno).
+  Script: /app/deploy/auto_map_perf_indexes.sql. SP exec time 240s+ -> ~5s warm.
+- Backend mismatchcases.controller.js (deployed via Kudu PUT to kinntegraapi + az restart): r.timeout=180000
+  on both preview and commit; normalized error responses to {Status:false, Message, Data} JSON shape.
+  Backup: /app/deploy/azure-fix/live-backup/mismatchcases.controller.js.pre-autoresolve-perf.
+- Frontend folio-transfer.component.{ts,html} (bundle main-OJBZDBXF.js deployed to kinntegrawebapp):
+  (a) .spinner-border on the Auto-Resolve button while loading, (b) AlertDialog on preview/commit failure,
+  (c) ConfirmationModal before committing (with folio count + explicit "live production database" warning),
+  (d) AlertDialog on commit success with RowsUpdated count.
+VERIFIED (iteration_8.json, 5/5 backend pytest + full frontend e2e on https://www.kinntegra.co.in):
+- Login SUPERADMIN -> /leads -> /folio-transfer OK.
+- GET /autoresolvepreview = 200 in ~2.7s, 347 proposals from live data.
+- Modal opens, Cancel closes with no extra API calls.
+- "Apply Selected" fires ConfirmationModal; dismissed with 0 POSTs to /autoresolvecommit (safe guard).
+- Folio Transfer grid regression intact (28,174 rows load, slow but renders — pre-existing).
+BACKLOG (LOW, not blocking):
+- /autoresolvecommit returns 200 on empty-payload validation; prefer 400.
+- /folio-transfer grid has no spinner during 60-120s initial load (~168 MB JSON); needs server-side pagination.
+ROLLBACK: FE restore /app/deploy/kinntegrawebapp-live-backup/index.html.pre-autoresolve-perf (prior main-BE2ZXHBR.js
+still in wwwroot). BE restore /app/deploy/azure-fix/live-backup/mismatchcases.controller.js.pre-autoresolve-perf.
+DB DROP INDEX IX_FeedBSEOrderStatus_FolioNumber ON dbo.FeedBSEOrderStatus; DROP INDEX IX_FeedCamsWbr2_folio_no ON dbo.FeedCamsWbr2;
+
