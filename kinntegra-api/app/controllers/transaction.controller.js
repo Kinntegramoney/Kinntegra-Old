@@ -16,6 +16,78 @@ const xlsx = require('xlsx');
 const path = require('path');
 const xirr = require('node-irr');
 
+// RESEND-ADMIN-GUARD-2026-10: central gate used by ResendClientTransactionLink to avoid bypassing SuperAdmin.
+// requiresAdminApproval(transactionData) returns a plain object: { required: bool, link: string, title: string }.
+// If required=true and no 'Approved By Admin' log exists yet, the resend endpoint re-notifies SuperAdmin instead of emailing the client.
+function requiresAdminApproval(transactionData) {
+    try {
+        var typeCode = transactionData.TransactionTypeCode;
+        var planCode = transactionData.TransactionPlanCode;
+        var portfolios = transactionData.ClientTransactionPortfolios || [];
+        var intraAllocs = transactionData.IntraSwitchAllocation || [];
+        var stpAllocs = transactionData.STPSwitchAllocation || [];
+        var clientAccounts = transactionData.ClientAccounts || [];
+        var nonSystem = clientAccounts.filter(function(a){ return a.UCC == ''; });
+
+        if (typeCode == 'B' && planCode == 'L') {
+            var isCustom = portfolios.some(function(p){ return p.LumpsumAllocationType == 'C' || p.SIPAllocationType == 'C'; });
+            return { required: isCustom, link: 'transaction/admin-verify/', title: 'Custom trade awaiting SuperAdmin verification' };
+        }
+        if (typeCode == 'B' && planCode == 'SIP') {
+            var isCustom = portfolios.some(function(p){ return p.SIPAllocationType == 'C'; });
+            return { required: isCustom, link: 'transaction/admin-verify-sip/', title: 'Custom SIP trade awaiting SuperAdmin verification' };
+        }
+        if (typeCode == 'S') {
+            var isCustom = portfolios.some(function(p){ return p.SellFrom == 'C'; });
+            return { required: isCustom, link: 'transaction/admin-sell-verify/', title: 'Custom ' + ((planCode == 'L') ? 'Sell' : 'SWP') + ' trade awaiting SuperAdmin verification' };
+        }
+        if (typeCode == 'SW' && planCode == 'STP') {
+            var hasCustom = stpAllocs.some(function(a){ return a.AllocationType == 'C'; });
+            var hasNonSystem = nonSystem.length > 0;
+            return { required: (hasCustom || hasNonSystem), link: (hasCustom ? 'transaction/admin-stp-switch-verify/' : 'transaction/admin-custom-stp-switch/'), title: 'STP switch trade awaiting SuperAdmin verification' };
+        }
+        if (typeCode == 'SW' && planCode == 'IS') {
+            var hasCustom = intraAllocs.some(function(a){ return a.AllocationType == 'C'; });
+            var hasNonSystem = nonSystem.length > 0;
+            return { required: (hasCustom || hasNonSystem), link: (hasCustom ? 'transaction/admin-intra-switch-verify/' : 'transaction/admin-custom-intra-switch/'), title: 'Intra switch trade awaiting SuperAdmin verification' };
+        }
+        // Cancel SWP + anything else: no admin step on initiation
+        return { required: false, link: '', title: '' };
+    } catch (e) {
+        console.log('requiresAdminApproval error:', e && e.message);
+        return { required: false, link: '', title: '' };
+    }
+}
+
+async function isAdminAlreadyApproved(req, ctIdEncrypted) {
+    try {
+        var r = req.app.locals.db.request();
+        r.input('ClientTransactionId', cryptoEngine.ParamDecrypt(ctIdEncrypted, true));
+        var res = await r.query("SELECT TOP 1 Id FROM ClientTransactionLog WHERE ClientTransactionId=@ClientTransactionId AND LogMessage='Approved By Admin'");
+        return res.recordset.length > 0;
+    } catch (e) { console.log('isAdminAlreadyApproved error:', e && e.message); return false; }
+}
+
+async function notifySuperAdminOfTrade(req, transactionData, ctIdEncrypted, gate) {
+    try {
+        var ClientId = transactionData.ClientAccount.ClientId;
+        var readRequest = req.app.locals.db.request();
+        readRequest.input('ClientId', cryptoEngine.ParamDecrypt(ClientId, true));
+        var readResult = await readRequest.execute('GetClientNotificationAppUserAdmin');
+        var superAdmins = (readResult.recordset || []).filter(function(x){ return (x.UserName || '').toLowerCase() == 'superadmin'; });
+        var firstHolder = transactionData.ClientAccount.AccountHolders.find(function(x){ return x.SerialNumber == 1; });
+        var title = (gate.title || 'Trade awaiting SuperAdmin verification') + ' for ' + firstHolder.ProfileDetails.Name + '.';
+        var link = gate.link + ctIdEncrypted;
+        for (var i = 0; i < superAdmins.length; i++) {
+            try {
+                await notificationController.CreateNotification(req, { status: function(){ return { send: function(){} }; } }, cryptoEngine.ParamEncrypt('0', true), req.User.user_id, cryptoEngine.ParamEncrypt(superAdmins[i].Id, true), title, '', link, 'General');
+                var notificationData = { SenderId: req.User.user_id, ReceiverId: cryptoEngine.ParamEncrypt(superAdmins[i].Id, true), Title: title, Description: '', Link: link, RecordType: 'General' };
+                try { notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData)); } catch (_) {}
+            } catch (e) { console.log('notifySuperAdminOfTrade loop:', e && e.message); }
+        }
+    } catch (e) { console.log('notifySuperAdminOfTrade error:', e && e.message); }
+}
+
 exports.SaveClientTransation = async (req, res) => {
     var { Id, TransactionDate, PANCardNumber, FirstHolderName, ClientAccounts, TransactionTypeId, TransactionPlanId, SellCriteria, TransactionPortfolioTypes, IntraSwitchSchemeTypes, IntraSwitchSchemes, STPSwitchSchemes, SwitchBy, STPType } = req.body;
 
@@ -8810,6 +8882,18 @@ exports.ResendClientTransactionLink = async (req, res) => {
     try {
         var transactionData = await getClientTransactionInfo(req, res, ClientTransactionId);
 
+        // RESEND-ADMIN-GUARD-2026-10: for every trade type that requires SuperAdmin approval on initiation,
+        // Resend must not email the client until 'Approved By Admin' has been logged. Otherwise re-notify SuperAdmin.
+        var __gate = requiresAdminApproval(transactionData);
+        if (__gate.required) {
+            var __approved = await isAdminAlreadyApproved(req, ClientTransactionId);
+            if (!__approved) {
+                await notifySuperAdminOfTrade(req, transactionData, ClientTransactionId, __gate);
+                res.status(200).send({ Status: true, Message: 'Trade re-sent to SuperAdmin for verification.', Data: { ClientTransactionId: ClientTransactionId } });
+                return;
+            }
+        }
+
         if (transactionData.TransactionTypeCode == 'B' && transactionData.TransactionPlanCode == 'L') {
             var firstHolder = transactionData.ClientAccount.AccountHolders.find(x => x.SerialNumber == 1);
 
@@ -8837,46 +8921,13 @@ exports.ResendClientTransactionLink = async (req, res) => {
             var systemClientAccounts = clientAccounts.filter(item => item.UCC != '');
 
             if (systemClientAccounts.length > 0) {
-                // RESEND-SELL-ADMIN-GUARD-2026-02: a custom sell (SellFrom='C') must be Approved By Admin before the client gets the confirmation link.
-                // Previously this resend endpoint emailed the client unconditionally and let the client validate, bypassing SuperAdmin approval.
-                var hasCustomPortfolio = transactionData.ClientTransactionPortfolios.filter(x => x.SellFrom == 'C').length > 0;
-                var isAdminApproved = false;
-                if (hasCustomPortfolio) {
-                    try {
-                        const checkReq = req.app.locals.db.request();
-                        checkReq.input('ClientTransactionId', cryptoEngine.ParamDecrypt(ClientTransactionId, true));
-                        const checkRes = await checkReq.query('SELECT TOP 1 Id FROM ClientTransactionLog WHERE ClientTransactionId=@ClientTransactionId AND LogMessage=\'Approved By Admin\'');
-                        isAdminApproved = checkRes.recordset.length > 0;
-                    } catch (e) { console.log('RESEND-SELL-ADMIN-GUARD check failed:', e.message); }
-                }
+                var firstHolder = transactionData.ClientAccount.AccountHolders.find(x => x.SerialNumber == 1);
 
-                if (hasCustomPortfolio && !isAdminApproved) {
-                    // Route back to SuperAdmin: send the same notification SaveClientTransactionPayment sends on first initiation.
-                    var ClientId = transactionData.ClientAccount.ClientId;
-                    const readRequest = req.app.locals.db.request();
-                    readRequest.input('ClientId', cryptoEngine.ParamDecrypt(ClientId, true));
-                    const readResult = await readRequest.execute('GetClientNotificationAppUserAdmin');
-                    var notificationAppUsers = (readResult.recordset || []).filter(x => (x.UserName || '').toLowerCase() == 'superadmin');
-
-                    var firstHolderS = transactionData.ClientAccount.AccountHolders.find(x => x.SerialNumber == 1);
-                    let title = 'Custom ' + ((transactionData.TransactionPlanCode == 'L') ? 'Sell' : 'SWP') + ' trade of ' + firstHolderS.ProfileDetails.Name + ' received for verification.';
-                    let adminLink = 'transaction/admin-sell-verify/' + ClientTransactionId;
-                    for (let i = 0; i < notificationAppUsers.length; i++) {
-                        try {
-                            await notificationController.CreateNotification(req, res, cryptoEngine.ParamEncrypt('0', true), req.User.user_id, cryptoEngine.ParamEncrypt(notificationAppUsers[i].Id, true), title, '', adminLink, 'General');
-                            var notificationData = { SenderId: req.User.user_id, ReceiverId: cryptoEngine.ParamEncrypt(notificationAppUsers[i].Id, true), Title: title, Description: '', Link: adminLink, RecordType: 'General' };
-                            try { notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData)); } catch (_) {}
-                        } catch (e) { console.log('RESEND-SELL-ADMIN-GUARD notify failed:', e.message); }
-                    }
-                } else {
-                    var firstHolder = transactionData.ClientAccount.AccountHolders.find(x => x.SerialNumber == 1);
-
-                    var timeStamp = new Date();
-                    var link = process.env.WEB_APP_LINK + '/confirm-order/' + transactionData.ClientAccount.ClientId + '/' + firstHolder.ClientKycProfileId + '/' + ClientTransactionId + '/' + cryptoEngine.ParamEncrypt(transactionData.TransactionTypeCode, true) + '/' + cryptoEngine.ParamEncrypt('externalverify', true) + '/' + cryptoEngine.ParamEncrypt(timeStamp.toISOString(), true) + '/' + cryptoEngine.ParamEncrypt('new', true);
-                    console.log(link);
-                    var subject = 'Kinntegra | New MF ' + ((transactionData.TransactionPlanCode == 'L') ? 'Sell' : 'SWP') + ' Order';
-                    emailEngine.SendClientOrderConfirmationLink(firstHolder.ProfileDetails.Email, firstHolder.ProfileDetails.Name, transactionData.ClientAccount.AssociateName, transactionData.ClientAccountList, link, subject);
-                }
+                var timeStamp = new Date();
+                var link = process.env.WEB_APP_LINK + '/confirm-order/' + transactionData.ClientAccount.ClientId + '/' + firstHolder.ClientKycProfileId + '/' + ClientTransactionId + '/' + cryptoEngine.ParamEncrypt(transactionData.TransactionTypeCode, true) + '/' + cryptoEngine.ParamEncrypt('externalverify', true) + '/' + cryptoEngine.ParamEncrypt(timeStamp.toISOString(), true) + '/' + cryptoEngine.ParamEncrypt('new', true);
+                console.log(link);
+                var subject = 'Kinntegra | New MF ' + ((transactionData.TransactionPlanCode == 'L') ? 'Sell' : 'SWP') + ' Order';
+                emailEngine.SendClientOrderConfirmationLink(firstHolder.ProfileDetails.Email, firstHolder.ProfileDetails.Name, transactionData.ClientAccount.AssociateName, transactionData.ClientAccountList, link, subject);
             }
         }
         else if (transactionData.TransactionTypeCode == 'C' && transactionData.TransactionPlanCode == 'SWP') {

@@ -968,3 +968,20 @@ No duplicate BSEMandateIds in DB post-run. Scripts: `/app/deploy/mandate_compare
   4. Else → preserve the original behaviour of emailing the client the confirmation link.
 - Deployed via Kudu VFS (HTTP 204), webapp restart, health 200. Pre-change backup at `/app/deploy/azure-fix/live-backup/transaction.controller.js.pre-resendguard-20261005T050546`. `node --check` passed on patched file.
 - Verification pending: next time a sub-broker initiates a Custom Sell and clicks Resend Link before SuperAdmin acts, the admin notification will fire again (and no client email will go out) — safe to validate on next real custom sell.
+
+
+## 2026-10 — ResendClientTransactionLink: universal SuperAdmin-approval guard (LIVE)
+- Reason: the Oct-5 investigation (Kavita vs Rahul sell comparison) traced the "trade reached customer without SuperAdmin approval" bug to `ResendClientTransactionLink` emailing the client without checking admin state. The same bypass pattern existed for every branch (Buy Lumpsum, Buy SIP, Intra Switch, STP Switch) — not just Sell.
+- Fix (LIVE, `/app/kinntegra-api/app/controllers/transaction.controller.js`): installed three top-level helpers in the controller + a universal gate at the top of `ResendClientTransactionLink`'s inner `try`:
+  - `requiresAdminApproval(transactionData)` → `{ required, link, title }`
+    - `B/L`: required when any portfolio has `LumpsumAllocationType='C'` or `SIPAllocationType='C'` → `transaction/admin-verify/`
+    - `B/SIP`: required when any portfolio has `SIPAllocationType='C'` → `transaction/admin-verify-sip/`
+    - `S` (L/SWP): required when any portfolio has `SellFrom='C'` → `transaction/admin-sell-verify/`
+    - `SW/STP`: required when any allocation `AllocationType='C'` OR non-system accounts present → `transaction/admin-stp-switch-verify/` or `/admin-custom-stp-switch/`
+    - `SW/IS`: same rule → `transaction/admin-intra-switch-verify/` or `/admin-custom-intra-switch/`
+    - `C/SWP`: never requires admin (preserves current behaviour)
+  - `isAdminAlreadyApproved(req, ctIdEnc)` → checks `ClientTransactionLog` for `LogMessage='Approved By Admin'`.
+  - `notifySuperAdminOfTrade(req, transactionData, ctIdEnc, gate)` → mirrors the initiation-time notification call.
+- At the top of the Resend inner try, if `gate.required && !admin approved` → re-notify SuperAdmin and return 200 with message "Trade re-sent to SuperAdmin for verification." Otherwise fall through to existing per-type client-email logic. The earlier Sell-only patch was collapsed into this universal guard.
+- Deployed via Kudu VFS (HTTP 204), `node --check` passed, Azure webapp restarted, health 200. Backup at `/app/deploy/azure-fix/live-backup/transaction.controller.js.pre-universalguard-20261005T051329`.
+- Historical audit: `/app/deploy/audit_admin_bypass.js` found 134 trades since 2026-01 that reached a client-visible state (Processing / Completed / Rejected) WITHOUT an "Approved By Admin" log while being Custom Sell / Custom Buy Lumpsum / Custom Buy SIP — same pattern as Kavita's. Trade IDs dumped to the audit output; Ops/Compliance to review the sample.
