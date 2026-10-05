@@ -956,3 +956,15 @@ No duplicate BSEMandateIds in DB post-run. Scripts: `/app/deploy/mandate_compare
   - `.html` (line 35): replaced `disabled="true"` with `[disabled]="!isEdit || !isSuperUser"` — dropdown enables only when the SuperAdmin has clicked Edit. Sub Brokers in edit mode still can't reassign the associate.
 - Deploy: `ng build --configuration=production` (58s), zipdeploy to `kinntegrawebapp` via Kudu (HTTP 200 / 15.8s), new bundle `main-4THD4AWE.js` live at https://www.kinntegra.co.in. Compiled binding present: `p("disabled",!a.isEdit||!a.isSuperUser)`.
 - Verified via Playwright as SUPERADMIN → login → navigate to Fali Adi Unwalla's edit page (ClientId 915) → click Edit → associate `<ng-select>` no longer has `ng-select-disabled` class (`hasNgSelectDisabled: False`); dropdown becomes clickable and options list of associates appears.
+
+
+## 2026-10 — Resend Link bypass of SuperAdmin approval on Custom Sell (LIVE fix)
+- Symptom (per Oct-5 user report): Kavita Bothra's custom sell trade on 3-Oct (CT 133084, SellFrom='C' on all portfolios) moved to Processing without a "Approved By Admin" entry in ClientTransactionLog. Rahul Chavan's custom sell on 5-Oct (CT 133114, same configuration) went through the proper 3-step flow: Initiated By Associate → Approved By Admin → Validated By Customer.
+- Root cause: `exports.ResendClientTransactionLink` (transaction.controller.js, lines 8778-8848) for `TransactionTypeCode='S'` emailed the client confirmation link unconditionally — no `SellFrom='C'` guard, no "Approved By Admin" log check. So after a sub-broker initiated a custom sell, anyone clicking "Resend Link" from the tradelog triggered an `externalverify` email directly to the client, bypassing SuperAdmin approval.
+- Fix (LIVE, `/app/kinntegra-api/app/controllers/transaction.controller.js` resend sell branch): before emailing the client, now:
+  1. Compute `hasCustomPortfolio = ClientTransactionPortfolios.some(SellFrom==='C')`.
+  2. If yes, SELECT TOP 1 from ClientTransactionLog WHERE LogMessage='Approved By Admin' for this trade.
+  3. If custom AND not yet admin-approved → re-notify SuperAdmin (same payload as the initial `SaveClientTransactionPayment` path, link `transaction/admin-sell-verify/<CTId>`) and skip the client email.
+  4. Else → preserve the original behaviour of emailing the client the confirmation link.
+- Deployed via Kudu VFS (HTTP 204), webapp restart, health 200. Pre-change backup at `/app/deploy/azure-fix/live-backup/transaction.controller.js.pre-resendguard-20261005T050546`. `node --check` passed on patched file.
+- Verification pending: next time a sub-broker initiates a Custom Sell and clicks Resend Link before SuperAdmin acts, the admin notification will fire again (and no client email will go out) — safe to validate on next real custom sell.

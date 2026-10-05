@@ -8837,13 +8837,46 @@ exports.ResendClientTransactionLink = async (req, res) => {
             var systemClientAccounts = clientAccounts.filter(item => item.UCC != '');
 
             if (systemClientAccounts.length > 0) {
-                var firstHolder = transactionData.ClientAccount.AccountHolders.find(x => x.SerialNumber == 1);
+                // RESEND-SELL-ADMIN-GUARD-2026-02: a custom sell (SellFrom='C') must be Approved By Admin before the client gets the confirmation link.
+                // Previously this resend endpoint emailed the client unconditionally and let the client validate, bypassing SuperAdmin approval.
+                var hasCustomPortfolio = transactionData.ClientTransactionPortfolios.filter(x => x.SellFrom == 'C').length > 0;
+                var isAdminApproved = false;
+                if (hasCustomPortfolio) {
+                    try {
+                        const checkReq = req.app.locals.db.request();
+                        checkReq.input('ClientTransactionId', cryptoEngine.ParamDecrypt(ClientTransactionId, true));
+                        const checkRes = await checkReq.query('SELECT TOP 1 Id FROM ClientTransactionLog WHERE ClientTransactionId=@ClientTransactionId AND LogMessage=\'Approved By Admin\'');
+                        isAdminApproved = checkRes.recordset.length > 0;
+                    } catch (e) { console.log('RESEND-SELL-ADMIN-GUARD check failed:', e.message); }
+                }
 
-                var timeStamp = new Date();
-                var link = process.env.WEB_APP_LINK + '/confirm-order/' + transactionData.ClientAccount.ClientId + '/' + firstHolder.ClientKycProfileId + '/' + ClientTransactionId + '/' + cryptoEngine.ParamEncrypt(transactionData.TransactionTypeCode, true) + '/' + cryptoEngine.ParamEncrypt('externalverify', true) + '/' + cryptoEngine.ParamEncrypt(timeStamp.toISOString(), true) + '/' + cryptoEngine.ParamEncrypt('new', true);
-                console.log(link);
-                var subject = 'Kinntegra | New MF ' + ((transactionData.TransactionPlanCode == 'L') ? 'Sell' : 'SWP') + ' Order';
-                emailEngine.SendClientOrderConfirmationLink(firstHolder.ProfileDetails.Email, firstHolder.ProfileDetails.Name, transactionData.ClientAccount.AssociateName, transactionData.ClientAccountList, link, subject);
+                if (hasCustomPortfolio && !isAdminApproved) {
+                    // Route back to SuperAdmin: send the same notification SaveClientTransactionPayment sends on first initiation.
+                    var ClientId = transactionData.ClientAccount.ClientId;
+                    const readRequest = req.app.locals.db.request();
+                    readRequest.input('ClientId', cryptoEngine.ParamDecrypt(ClientId, true));
+                    const readResult = await readRequest.execute('GetClientNotificationAppUserAdmin');
+                    var notificationAppUsers = (readResult.recordset || []).filter(x => (x.UserName || '').toLowerCase() == 'superadmin');
+
+                    var firstHolderS = transactionData.ClientAccount.AccountHolders.find(x => x.SerialNumber == 1);
+                    let title = 'Custom ' + ((transactionData.TransactionPlanCode == 'L') ? 'Sell' : 'SWP') + ' trade of ' + firstHolderS.ProfileDetails.Name + ' received for verification.';
+                    let adminLink = 'transaction/admin-sell-verify/' + ClientTransactionId;
+                    for (let i = 0; i < notificationAppUsers.length; i++) {
+                        try {
+                            await notificationController.CreateNotification(req, res, cryptoEngine.ParamEncrypt('0', true), req.User.user_id, cryptoEngine.ParamEncrypt(notificationAppUsers[i].Id, true), title, '', adminLink, 'General');
+                            var notificationData = { SenderId: req.User.user_id, ReceiverId: cryptoEngine.ParamEncrypt(notificationAppUsers[i].Id, true), Title: title, Description: '', Link: adminLink, RecordType: 'General' };
+                            try { notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData)); } catch (_) {}
+                        } catch (e) { console.log('RESEND-SELL-ADMIN-GUARD notify failed:', e.message); }
+                    }
+                } else {
+                    var firstHolder = transactionData.ClientAccount.AccountHolders.find(x => x.SerialNumber == 1);
+
+                    var timeStamp = new Date();
+                    var link = process.env.WEB_APP_LINK + '/confirm-order/' + transactionData.ClientAccount.ClientId + '/' + firstHolder.ClientKycProfileId + '/' + ClientTransactionId + '/' + cryptoEngine.ParamEncrypt(transactionData.TransactionTypeCode, true) + '/' + cryptoEngine.ParamEncrypt('externalverify', true) + '/' + cryptoEngine.ParamEncrypt(timeStamp.toISOString(), true) + '/' + cryptoEngine.ParamEncrypt('new', true);
+                    console.log(link);
+                    var subject = 'Kinntegra | New MF ' + ((transactionData.TransactionPlanCode == 'L') ? 'Sell' : 'SWP') + ' Order';
+                    emailEngine.SendClientOrderConfirmationLink(firstHolder.ProfileDetails.Email, firstHolder.ProfileDetails.Name, transactionData.ClientAccount.AssociateName, transactionData.ClientAccountList, link, subject);
+                }
             }
         }
         else if (transactionData.TransactionTypeCode == 'C' && transactionData.TransactionPlanCode == 'SWP') {
