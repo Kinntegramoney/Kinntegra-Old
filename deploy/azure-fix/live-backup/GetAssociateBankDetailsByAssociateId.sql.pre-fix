@@ -1,0 +1,17 @@
+
+CREATE procedure [dbo].[GetAssociateBankDetailsByAssociateId] 
+	@AssociateId bigint
+as
+	select a.Id,a.AssociateId,a.IFSC,a.BankName,a.Branch,a.MICR,a.BankAccountTypeId,a.AccountNumber,isnull(adb.FileName,'') as BankProofFileName,isnull(adr.FileName,'') as BankProofRIAFileName
+	from AssociateBank a
+	 left join (
+			select AssociateId,Name,FileName
+			from AssociateDocument
+			where Name = 'Bank Proof'
+		) as adb on a.AssociateId = adb.AssociateId
+	left join (
+			select AssociateId,Name,FileName
+			from AssociateDocument
+			where Name = 'Bank Proof RIA'
+		) as adr on a.AssociateId = adr.AssociateId
+	where a.AssociateId=@AssociateId 

@@ -214,14 +214,14 @@ export class AssociateBankdetailComponent implements OnInit {
   }
 
   getBankByIfsc(ifsc: any) {
-    // console.log(ifsc);
+    // ASSOC-BANK-UPDATE-FIX-2026-02: preserve Id/BankAccountTypeId/AccountNumber on IFSC
+    // search so saving edits goes through UpdateAssociateBank, not InsertAssociateBank.
     this.bankService.GetBankByIfsc(ifsc).subscribe((result) => {
       if (result.Status == true) {
         var data = result.Data;
 
         this.objBank = {
-          Id: '414E2B5048745659672B513D',
-          AssociateId: this.associateid,
+          ...this.objBank,
           IFSC: data.IFSC,
           BankName: data.Name,
           Branch: data.Branch,
@@ -236,13 +236,13 @@ export class AssociateBankdetailComponent implements OnInit {
   }
 
   getBankByIfscRIA(ifscria: any) {
+    // ASSOC-BANK-UPDATE-FIX-2026-02: preserve RIAId/RIABankAccountTypeId/RIAAccountNumber.
     this.bankService.GetBankByIfsc(ifscria).subscribe((result) => {
       if (result.Status == true) {
         var data = result.Data;
 
         this.objBankRIA = {
-          RIAId: '414E2B5048745659672B513D',
-          AssociateId: this.associateid,
+          ...this.objBankRIA,
           RIAIFSC: data.IFSC,
           RIABankName: data.Name,
           RIABranch: data.Branch,

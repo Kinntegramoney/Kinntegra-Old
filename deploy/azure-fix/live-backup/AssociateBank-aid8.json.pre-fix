@@ -1,0 +1,62 @@
+[
+  {
+    "Id": "8",
+    "AssociateId": "8",
+    "IFSC": "JSBL0000007",
+    "BankName": "JANAKALYAN SAHAKARI BANK LTD",
+    "Branch": "Mulund West",
+    "MICR": "400105007",
+    "BankAccountTypeId": "4",
+    "AccountNumber": "007011300004186",
+    "Created": "2024-10-12T13:19:04.447Z",
+    "Modified": "2026-10-06T07:36:50.990Z"
+  },
+  {
+    "Id": "41",
+    "AssociateId": "8",
+    "IFSC": "UTIB0000201",
+    "BankName": "AXIS BANK",
+    "Branch": "KANDIVALI - WEST (MUMBAI)",
+    "MICR": "400211023",
+    "BankAccountTypeId": "4",
+    "AccountNumber": "920020067337849",
+    "Created": "2026-10-06T08:27:09.707Z",
+    "Modified": "2026-10-06T08:27:09.707Z"
+  },
+  {
+    "Id": "42",
+    "AssociateId": "8",
+    "IFSC": "UTIB0000201",
+    "BankName": "AXIS BANK",
+    "Branch": "KANDIVALI - WEST (MUMBAI)",
+    "MICR": "400211023",
+    "BankAccountTypeId": "4",
+    "AccountNumber": "920020067337849",
+    "Created": "2026-10-06T08:29:57.550Z",
+    "Modified": "2026-10-06T08:29:57.550Z"
+  },
+  {
+    "Id": "43",
+    "AssociateId": "8",
+    "IFSC": "UTIB0000201",
+    "BankName": "AXIS BANK",
+    "Branch": "KANDIVALI - WEST (MUMBAI)",
+    "MICR": "400211023",
+    "BankAccountTypeId": "4",
+    "AccountNumber": "920020067337849",
+    "Created": "2026-10-06T08:31:57.800Z",
+    "Modified": "2026-10-06T08:31:57.800Z"
+  },
+  {
+    "Id": "44",
+    "AssociateId": "8",
+    "IFSC": "UTIB0000201",
+    "BankName": "AXIS BANK",
+    "Branch": "KANDIVALI - WEST (MUMBAI)",
+    "MICR": "400211023",
+    "BankAccountTypeId": "4",
+    "AccountNumber": "920020067337849",
+    "Created": "2026-10-06T08:33:23.850Z",
+    "Modified": "2026-10-06T08:33:23.850Z"
+  }
+]
