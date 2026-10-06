@@ -56,6 +56,12 @@ export class TransactionPaymentComponent {
   };
   progressPercentage: number = 100;
 
+  // BSE-NB-GUARD-2026-02: hide "Net Banking" radio when none of the client's banks are NB-eligible
+  // (populated by backend via IsNetBankingEnabled on each AccountBank).
+  get hasNetBankingEligibleBank(): boolean {
+    return (this.banks || []).some((b: any) => b && b.IsNetBankingEnabled === true);
+  }
+
   constructor(
     private router: Router,
     private modalService: NgbModal,

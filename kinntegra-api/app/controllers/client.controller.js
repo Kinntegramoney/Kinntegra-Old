@@ -13,6 +13,19 @@ const appUserController = require('../controllers/appuser.controller');
 const reports = require('../models/reports.model');
 const exportData = require('../controllers/exportdata.controller');
 const commonFunction = require('../models/commonfunction.model');
+// BSE-NETBANKING-BLACKLIST-2026-02
+// Member 19941 has both Direct- and Nodal-mode payment gateway subscribed with BSE.
+// All banks mapped in the BSE 'NET BANKING BANK CODES' list route fine EXCEPT DBS, which
+// returns 'INVALID BANK MAPPING'. Reason pending with BSE support (likely a BSE-side mapping gap
+// for member 19941 at DBS). Hide only the known-broken codes until BSE confirms.
+const BSE_NETBANKING_DISABLED_BSECODES = new Set([
+    'DBS'
+]);
+function isNetBankingEligible(bsecode) {
+    const code = bsecode || '';
+    return code !== '' && !BSE_NETBANKING_DISABLED_BSECODES.has(code);
+}
+
 const luxon = require('luxon');
 const xirr = require('node-irr');
 const transactionPortfolioController = require('../controllers/transactionportfolio.controller');
@@ -3667,6 +3680,9 @@ exports.GetClientAccountInfo = async (req, res, Id) => {
                 District: item.District,
                 State: item.State,
                 RBIId: item.RBIId,
+                BSECode: item.BSECode || '',
+                BSEMode: item.BSEMode || '',
+                IsNetBankingEnabled: isNetBankingEligible(item.BSECode),
                 Name: item.BankName + ' - ' + item.BankAccountTypeCode + ' (' + item.AccountNumber + ')'
             };
 
@@ -4602,6 +4618,9 @@ exports.GetClientNonAccountInfo = async (req, res, FirstHolderName, SecondHolder
                 District: '',
                 State: accountDataItem.BankState,
                 RBIId: '',
+                BSECode: '',
+                BSEMode: '',
+                IsNetBankingEnabled: false,
                 Name: accountDataItem.BankName + '- ' + accountDataItem.AccountType + ' (' + accountDataItem.AccountNo + ')'
             };
 

@@ -115,7 +115,7 @@
                                             </div>
                                         </div>
                                     </div>
-                                    <div class=" mb-2">
+                                    <div class=" mb-2" *ngIf="hasNetBankingEligibleBank" data-testid="netbanking-option-block">
                                         <div class="form-group custom-radio-btn mb-0">
                                             <div class="form-check form-check-inline">
                                                 <input class="form-check-input" type="radio" name="payment"
@@ -136,7 +136,7 @@
                                                             [(ngModel)]="objSinglePayment.SelectedBank"
                                                             (change)="onSingleNetBankChanged()" [dropdownPosition]="'bottom'">
                                                             <ng-option *ngFor="let bankItem of banks"
-                                                                [value]="bankItem">{{bankItem.Name}}</ng-option>
+                                                                [value]="bankItem" [disabled]="!bankItem.IsNetBankingEnabled">{{bankItem.Name}}<span *ngIf="!bankItem.IsNetBankingEnabled" class="text-muted ms-1" style="font-size:11px">(not supported by BSE)</span></ng-option>
                                                         </ng-select>
                                                     </div>
                                                 </div>

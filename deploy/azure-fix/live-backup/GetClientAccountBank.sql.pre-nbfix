@@ -1,0 +1,18 @@
+CREATE procedure [dbo].[GetClientAccountBank]
+	@ClientAccountId bigint
+as
+	select cab.Id,ClientAccountId,ClientKycBankId,ckb.ClientKycProfileId,IsDefault,
+		ckb.IFSC,BankName,BankBranch,MICR,BankAccountTypeId,bat.Name as BankAccountTypeName,bat.Code as BankAccountTypeCode,AccountNumber,UPIId,FileTag,IsActive,
+		isnull(bp.FileName,'') as BankProofFileName,
+		isnull(Address,'') as Address,isnull(City,'') as City,isnull(District,'') as District,isnull(State,'') as State,
+		isnull(b.RBIId, '') as RBIId
+	from ClientAccountBank cab inner join ClientKycBank ckb on cab.ClientKycBankId = ckb.Id
+		inner join BankAccountType bat on ckb.BankAccountTypeId = bat.Id
+		left join Bank b on b.IFSC = ckb.IFSC
+		left join (
+			select ClientKycProfileId,Name,FileName
+			from ClientKycProfileDocument
+			where Name = 'Bank Proof'
+		) as bp on ckb.ClientKycProfileId = bp.ClientKycProfileId and bp.FileName like FileTag+'%'
+	where ClientAccountId = @ClientAccountId
+		and ckb.IsActive = 1

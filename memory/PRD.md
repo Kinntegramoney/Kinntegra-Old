@@ -1014,3 +1014,40 @@ ROLLBACK: FE restore /app/deploy/kinntegrawebapp-live-backup/index.html.pre-auto
 still in wwwroot). BE restore /app/deploy/azure-fix/live-backup/mismatchcases.controller.js.pre-autoresolve-perf.
 DB DROP INDEX IX_FeedBSEOrderStatus_FolioNumber ON dbo.FeedBSEOrderStatus; DROP INDEX IX_FeedCamsWbr2_folio_no ON dbo.FeedCamsWbr2;
 
+
+## 2026-02 — DBS Net Banking "INVALID BANK MAPPING" dead-end fixed (LIVE)
+Report: Usha Gokul Bisani (UCC KWPL000021, ClientTransactionId 133153, ₹3,50,100 across 7 BSE orders)
+approved a Buy via Net Banking against DBS Digibank. BSE accepted the orders (7 x InProcess) but the
+redirect to DBS netbanking never happened.
+RCA (verified against BSE API File Structure doc the user shared):
+- ClientTransactionPayment 683 stored BSEResponse='INVALID BANK MAPPING' (BSE's /StarMFSinglePaymentAPI/
+  Single/Payment rejected modeofpayment=NODAL + bankid=DBS).
+- Our code sent modeofpayment = Bank.BSEMode (= 'NODAL' for DBS) which is a VALID value per the BSE
+  SinglePayment spec (page 180). BSE's "INVALID BANK MAPPING" is NOT in the documented error list.
+- User confirmed Kinntegra member 19941 HAS both Direct- and Nodal-mode payment gateway enabled.
+- Other NODAL banks route fine; ONLY DBS fails. Likely a BSE-side member<->bank mapping gap for DBS.
+  Pending with BSE support.
+- Secondary finding: BSE's "NET BANKING BANK CODES" (pg 182) lists YES Bank (YBK) as PAY MODE=DIRECT,
+  but our Bank master had YBK as NODAL (3,184 rows). Would have broken YES Bank NB too. Corrected.
+FIX APPLIED (all live, reversible):
+- DB:
+  - ALTER PROC dbo.GetClientAccountBank — now returns b.BSECode + b.BSEMode per bank (additive).
+    Backup: /app/deploy/azure-fix/live-backup/GetClientAccountBank.sql.pre-nbfix.
+  - UPDATE Bank SET BSEMode='DIRECT' WHERE BSECode='YBK' AND BSEMode='NODAL' (3184 rows).
+- Backend (kinntegraapi, Kudu PUT + restart; /app/kinntegra-api/app/controllers/client.controller.js):
+  - Added BSE_NETBANKING_DISABLED_BSECODES = {'DBS'} and isNetBankingEligible() helper.
+  - Enriched each AccountBanks[] entry with BSECode, BSEMode, IsNetBankingEnabled.
+  - Backup: /app/deploy/azure-fix/live-backup/client.controller.js.pre-nbfilter.
+- Frontend (kinntegrawebapp, Kudu PUT, main-IVVAIGCL.js):
+  - transaction-payment.component.ts: added get hasNetBankingEligibleBank().
+  - transaction-payment.component.html: *ngIf="hasNetBankingEligibleBank" hides the Net Banking radio
+    entirely when none of the client's banks are NB-eligible; the Net Banking bank dropdown now
+    disables ineligible banks and labels them "(not supported by BSE)".
+  - Backup: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-nbfilter.
+RESCUE: Usha's 7 InProcess BSE orders — user is handling on BSE side themselves; our code change does
+NOT touch any existing orders or payment record.
+BACKLOG (deferred):
+- Ops ticket with BSE to re-enable DBS at member 19941 (post-resolution, remove 'DBS' from blacklist).
+- If other NODAL banks surface the same error, add their BSECodes to BSE_NETBANKING_DISABLED_BSECODES.
+- (Optional) Promote the blacklist to a BIT column on Bank for self-service via admin UI.
+
