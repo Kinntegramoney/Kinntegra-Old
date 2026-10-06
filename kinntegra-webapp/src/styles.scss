@@ -66,3 +66,37 @@
 @import '../node_modules/@swimlane/ngx-datatable/themes/material.scss';
 @import '../node_modules/@swimlane/ngx-datatable/assets/icons.css';
 @import "assets/styles/datatable";
+
+
+/* NGBNAV-TAB-TRANSITION-2026-02 - replace ng-bootstrap's default opacity fade with a crisp fade-up,
+   matching the route-change animation. ng-bootstrap flips the `.active` class on <ngbNavPane>
+   (which has class `.tab-pane`) when a tab is selected. Animate that moment. */
+.tab-pane.active {
+    animation: kinnPaneEnter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: opacity, transform;
+}
+
+/* Also neutralise Bootstrap's built-in .fade transition on tab panes so we don't double-animate. */
+.tab-pane.fade {
+    transition: none;
+}
+.tab-pane.fade:not(.show) {
+    opacity: 0;
+}
+
+@keyframes kinnPaneEnter {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 6px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tab-pane.active {
+        animation: none;
+    }
+}
