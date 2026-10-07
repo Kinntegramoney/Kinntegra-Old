@@ -318,21 +318,23 @@
                                             {{ row.ChequeDate|date:'dd-MM-yyyy' }}
                                         </ng-template>
                                     </ngx-datatable-column>
-                                    <ngx-datatable-column name="GroupId" [width]="55" [sortable]="true" prop="GroupId">
+                                    <ngx-datatable-column name="GroupId" [width]="110" [sortable]="true" prop="GroupId">
                                         <ng-template ngx-datatable-header-template let-column="column">GROUP ID
                                         </ng-template>
                                         <ng-template ngx-datatable-cell-template let-rowIndex="rowIndex"
                                             let-value="value" let-row="row">
-                                            {{ row.GroupId }}
+                                            <span *ngIf="row.GroupId && row.GroupId.toString().trim().length > 0; else noGroupIdTpl">{{ row.GroupId }}</span>
+                                            <ng-template #noGroupIdTpl><span class="text-muted" title="Challan not yet batched - showing Unique ID">{{ row.UniqueId }}</span></ng-template>
                                         </ng-template>
                                     </ngx-datatable-column>
-                                    <ngx-datatable-column name="DepositChallanNumber" [width]="55" [sortable]="true"
+                                    <ngx-datatable-column name="DepositChallanNumber" [width]="160" [sortable]="true"
                                         prop="DepositChallanNumber">
                                         <ng-template ngx-datatable-header-template let-column="column">Challan No.
                                         </ng-template>
                                         <ng-template ngx-datatable-cell-template let-rowIndex="rowIndex"
                                             let-value="value" let-row="row">
-                                            {{ row.DepositChallanNumber }}
+                                            <span *ngIf="row.DepositChallanNumber && row.DepositChallanNumber.toString().trim().length > 0; else noChallanNoTpl">{{ row.DepositChallanNumber }}</span>
+                                            <ng-template #noChallanNoTpl><span class="text-muted" title="Challan not yet batched - showing Unique ID">{{ row.UniqueId }}</span></ng-template>
                                         </ng-template>
                                     </ngx-datatable-column>
                                     <ngx-datatable-column name="Amount" [width]="55" [sortable]="true" prop="Amount">

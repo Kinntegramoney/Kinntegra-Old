@@ -16380,6 +16380,20 @@ async function processBuyOrderSinglePayment(req, res, ClientAccount, Orders, Pay
 };
 
 async function updateClientTransactionPaymentChequeGroupId(req, Id, ChequeCollectionOrderInitiateResult) {
+    // CHALLAN-OVERWRITE-GUARD-2026-02: BSE can return Status=false with blank GroupId on retries
+    // (e.g. "INVALID ORDER NO" when the order was already initiated by the first successful call).
+    // Previously we overwrote the DB with those blanks, losing GroupId / UniqueId. Skip when blank.
+    const incomingGroupId = (ChequeCollectionOrderInitiateResult && ChequeCollectionOrderInitiateResult.GroupId) ? String(ChequeCollectionOrderInitiateResult.GroupId).trim() : '';
+    const incomingBSEURN = (ChequeCollectionOrderInitiateResult && ChequeCollectionOrderInitiateResult.BSEURN) ? String(ChequeCollectionOrderInitiateResult.BSEURN).trim() : '';
+    if (ChequeCollectionOrderInitiateResult && ChequeCollectionOrderInitiateResult.Status !== true) {
+        console.log('Skipping UpdateClientTransactionPaymentChequeGroupId: BSE Status=false (' + (ChequeCollectionOrderInitiateResult.BSERemarks || '') + ')');
+        return;
+    }
+    if (incomingGroupId.length === 0 && incomingBSEURN.length === 0) {
+        console.log('Skipping UpdateClientTransactionPaymentChequeGroupId: both GroupId and UniqueId are blank');
+        return;
+    }
+
     const transaction = req.app.locals.db.transaction();
 
     try {
@@ -16405,6 +16419,18 @@ async function updateClientTransactionPaymentChequeGroupId(req, Id, ChequeCollec
 };
 
 async function updateClientTransactionPaymentChequeDepositChallanNumber(req, Id, ChequeCollectionGroupIdInitiateResult) {
+    // CHALLAN-OVERWRITE-GUARD-2026-02: skip when BSE failed or returned a blank DepositChallanNo
+    // so a failed retry can't blank out a previously-saved challan number.
+    const incomingChallan = (ChequeCollectionGroupIdInitiateResult && ChequeCollectionGroupIdInitiateResult.DepositChallanNo) ? String(ChequeCollectionGroupIdInitiateResult.DepositChallanNo).trim() : '';
+    if (ChequeCollectionGroupIdInitiateResult && ChequeCollectionGroupIdInitiateResult.Status !== true) {
+        console.log('Skipping UpdateClientTransactionPaymentChequeDepositChallanNumber: BSE Status=false (' + (ChequeCollectionGroupIdInitiateResult.BSERemarks || '') + ')');
+        return;
+    }
+    if (incomingChallan.length === 0) {
+        console.log('Skipping UpdateClientTransactionPaymentChequeDepositChallanNumber: incoming DepositChallanNo is blank');
+        return;
+    }
+
     const transaction = req.app.locals.db.transaction();
 
     try {

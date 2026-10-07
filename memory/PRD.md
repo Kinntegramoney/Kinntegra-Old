@@ -1082,3 +1082,50 @@ BACKLOG (LOW, from testing-agent review):
 ROLLBACK: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-challanfix (prior
 main-EPLOXEH6.js still in wwwroot).
 
+
+## 2026-02 — Challan Download: empty GROUP ID & Challan No. columns (LIVE)
+SYMPTOM: In Trade Log → Challan Download tab, the GROUP ID and Challan No. cells
+were blank for Meet Dhiresh Shah (cheque 499353, Bank of India, 15,000). Other
+rows displayed values normally.
+ROOT CAUSE: ClientTransactionPaymentCheque row Id=98 had GroupId='' and
+DepositChallanNumber='' in the DB. BSE log trail for ClientTransactionId 133181:
+  06:29:21Z  ChequeCollectionOrderInitiate     Status=true  (Cheque Entry completed)
+  06:29:21Z  ChequeCollectionGroupIdInitiate   Status=true  (Verification completed)
+  06:29:21Z  ChequeCollectionDepositChallan    Status=true  (DEPOSIT CHALLAN PDF GENERATED)
+  06:29:47Z  ChequeCollectionOrderInitiate     Status=false ("INVALID ORDER NO")
+  06:29:47Z  ChequeCollectionGroupIdInitiate   Status=false ("GROUP ID SHOULD NOT BE BLANK")
+  06:29:47Z  ChequeCollectionDepositChallan    Status=false ("DepositChallan No Should not be Blank")
+  06:30:21Z  (same 3 failures repeated)
+The first attempt succeeded (PDF saved; 2882 bytes still in DB) but two subsequent
+retries called updateClientTransactionPaymentChequeGroupId /
+updateClientTransactionPaymentChequeDepositChallanNumber unconditionally with the
+BSE-returned blank values, overwriting the good GroupId / DepositChallanNo / UniqueId
+in DB. SP UpdateClientTransactionPaymentChequeGroupId does a naive UPDATE (no guard).
+
+FIX (2 parts):
+1. UI fallback - trade-log.component.html (Challan Download tab):
+   - GROUP ID column: show row.GroupId if non-blank, else render row.UniqueId with
+     'text-muted' + tooltip "Challan not yet batched – showing Unique ID".
+   - Challan No. column: same fallback to row.UniqueId.
+   - Column widths bumped (55 -> 110 / 160) so the IDs fit without truncation.
+2. Backend guards - transaction.controller.js:
+   - updateClientTransactionPaymentChequeGroupId: early-return when BSE Status !== true
+     OR when both incoming GroupId and BSEURN are blank.
+   - updateClientTransactionPaymentChequeDepositChallanNumber: early-return when
+     BSE Status !== true OR incoming DepositChallanNo is blank.
+   Marker comment "CHALLAN-OVERWRITE-GUARD-2026-02" at both sites.
+
+DEPLOY:
+- Frontend: ng build production -> new hash main-WAK2YEE7.js. Uploaded index.html +
+  main-WAK2YEE7.js + styles-MHRHYVYH.css (hash unchanged) to kinntegrawebapp via
+  Kudu VFS PUT (HTTP 201/204). Live index.html now references main-WAK2YEE7.js.
+  Verified: curl main-WAK2YEE7.js | grep "Challan not yet batched" => 1 match.
+- Backend: PUT app/controllers/transaction.controller.js to kinntegraapi Kudu VFS
+  (HTTP 204). az webapp restart. api.kinntegra.co.in health 200.
+  Verified: curl prod file | grep "CHALLAN-OVERWRITE-GUARD-2026-02" => 2 matches.
+
+FOLLOW-UPS (not done this session):
+- Backfill Id=98 GroupId / DepositChallanNumber from BSE via OrderPaymentStatus (or
+  Ops re-request). PDF content is intact so Download still works via UniqueId fallback.
+- Consider hardening the SPs themselves (WHERE @GroupId <> '' guard) as a second
+  belt-and-braces layer.
