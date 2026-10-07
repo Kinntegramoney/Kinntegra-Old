@@ -377,9 +377,15 @@ export class TradeLogComponent {
 
   onDownloadChallanClicked(row: any) {
     this.appLogService.GetChequePaymentChallanDocument(row.ClientTransactionPaymentChequeId).subscribe((result) => {
-      if (result.Status == true) {
-        console.log(result.Data);
-        this.onDonwload(result.Data.PDFFileContent, result.Data.DepositChallanNumber);
+      if (result.Status == true && result.Data && result.Data.PDFFileContent) {
+        // CHALLAN-DOWNLOAD-FILENAME-FIX-2026-02 - when Ops hasn't batched the challan yet,
+        // DepositChallanNumber is empty => filename becomes '.pdf' which Chrome silently drops.
+        // Fall back to UniqueId, then client name, then a generic default.
+        const rawName = (result.Data.DepositChallanNumber && String(result.Data.DepositChallanNumber).trim()) ||
+                        (result.Data.UniqueId && String(result.Data.UniqueId).trim()) ||
+                        ('Challan-' + ((row && row.ClientName) || 'download'));
+        const safeName = rawName.replace(/[^A-Za-z0-9._-]/g, '_');
+        this.onDonwload(result.Data.PDFFileContent, safeName);
       }
     });
   }

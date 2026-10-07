@@ -373,8 +373,7 @@
                                                 <div ngbDropdownMenu aria-labelledby="dropdownManual"
                                                     placement="bottom-left">
                                                     <ng-container>
-                                                        <a ngbDropdownItem (click)="onDownloadChallanClicked(row)"
-                                                            *ngIf="row.DepositChallanNumber!=''">Download
+                                                        <a ngbDropdownItem (click)="onDownloadChallanClicked(row)" data-testid="download-challan-btn">Download
                                                             Challan</a>
                                                         <!-- <a ngbDropdownItem>Raise a query </a>
                                                     <a ngbDropdownItem>Resend Email</a> -->
