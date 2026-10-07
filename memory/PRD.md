@@ -1158,3 +1158,37 @@ TECHNIQUE WORTH NOTING: when a BSE cheque collection row ends up with blank Grou
 DepositChallanNumber but the PDFFileContent is intact, the authoritative values are
 present on the generated PDF (BSE prints them). Pull the PDF from CTPC.PDFFileContent,
 extract text, read Group Id + Deposit Slip No off the slip - no BSE round-trip needed.
+
+## 2026-02 — PDF Backfill Audit of blank Group ID / Challan No. rows (COMPLETE)
+SCOPE: Scan all ClientTransactionPaymentCheque rows where GroupId or
+DepositChallanNumber is blank and backfill from embedded PDFFileContent
+(same technique used for Meet Dhiresh Shah, Id=98).
+
+AUDIT RESULT (prod snapshot, 2026-02):
+- Total CTPC rows: 97
+- Rows with blank GroupId: 18
+- Rows with blank DepositChallanNumber: 18
+- Rows with blank value AND PDFFileContent > 100 bytes (backfillable): **0**
+  (Meet's Id=98 was the only such row and is already backfilled.)
+
+The remaining 18 blank rows ALL have PDFFileContent IS NULL / 0 bytes - BSE never
+produced a challan slip for them (initial OrderInitiate/GroupIdInitiate/DepositChallan
+leg failed outright). There is no PDF to extract from. Full list of surfacing rows
+(Challan Download tab) ranges from Apr 2025 (Shashin Vaman Moye, Raghoba Sinai Borkar)
+through Jul 2026 (Vanita Vasant Hegde, Rajani Ravindra Thavi).
+
+NOT RECOVERABLE FROM DB SIDE. Options:
+(a) Ops re-initiates these cheques via the normal UI flow (new BSE round-trip).
+(b) Ops supplies the correct GroupId / DepositChallanNo from BSE portal; we UPDATE.
+(c) Archive/hide them (not shown as actionable on the Challan Download tab).
+
+Current UI behavior with the fallback shipped earlier: for the 3 of 18 that have a
+non-blank UniqueId stored (Abhay Vasant Markar '1994101202512117', Sunitee Vaikunth
+Joshi x2 '19941012025121031' / '1994101202512094', Vithal Narayan Mordekar
+'19941012025092941'), the UniqueId renders in muted text with tooltip "Challan not
+yet batched - showing Unique ID". The other 15 rows show blank (both UniqueId and
+GroupId / Challan No. are blank).
+
+With the overwrite-guard also shipped (transaction.controller.js
+"CHALLAN-OVERWRITE-GUARD-2026-02"), new occurrences of this exact race-after-success
+pattern cannot recur.
