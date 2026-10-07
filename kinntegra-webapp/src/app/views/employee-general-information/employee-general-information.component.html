@@ -146,7 +146,7 @@
                                                             <ng-select [(ngModel)]="objEmployee.DesignationId"
                                                                 name="grade" [disabled]="!isEdit"
                                                                 (change)="OnGradeChange($event)" [dropdownPosition]="'bottom'">
-                                                                <ng-option *ngFor="let designation of designations"
+                                                                <ng-option *ngFor="let designation of filteredDesignations"
                                                                     [value]="designation.Id">{{designation.Name}}</ng-option>
                                                             </ng-select>
                                                         </div>

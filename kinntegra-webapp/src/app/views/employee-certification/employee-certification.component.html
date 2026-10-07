@@ -203,7 +203,7 @@
 
                                                     <div class="form-group">
                                                         <h4 class="form-section-title text-uppercase text-grey">
-                                                            Certification Type <span class="required-sign">*</span></h4>
+                                                            Certification Type <span *ngIf="!isAssociateProfessionMFD" class="required-sign">*</span></h4>
                                                         <div class="dropdown form-control ng-select-form-control">
                                                             <ng-select [items]="otherCertifications" [multiple]="true"
                                                                 bindLabel="Name" [closeOnSelect]="false"

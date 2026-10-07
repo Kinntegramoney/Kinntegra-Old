@@ -48,6 +48,9 @@ export class EmployeeGeneralInformationComponent {
   associates: any = [];
   departments: any = [];
   designations: any = [];
+  // SOLE-PROPRIETOR-GRADE-FILTER-2026-02 - when parent associate's entity type is 'Solo Proprietor'
+  // only the Proprietor designation is allowed in the Grade dropdown.
+  associateEntityTypeName: string = '';
   supervises: any = [];
   mode!: any
   selectedDepartments: any = [];
@@ -173,6 +176,7 @@ export class EmployeeGeneralInformationComponent {
 
         this.getAssociate();
         this.getDesignation();
+        this.loadAssociateEntityType(this.objEmployee.AssociateId);
         this.getSupervise(this.objEmployee.AssociateId, this.objEmployee.DesignationId);
       }
       // }
@@ -189,6 +193,7 @@ export class EmployeeGeneralInformationComponent {
 
   OnAssocaiteChange(AssociateId: any) {
 
+    this.loadAssociateEntityType(AssociateId);
     if (AssociateId != null && this.objEmployee.DesignationId != null) {
       this.getSupervise(AssociateId, this.objEmployee.DesignationId)
     }
@@ -221,7 +226,30 @@ export class EmployeeGeneralInformationComponent {
   getDesignation() {
     this.designationService.GetDesignation().subscribe((result) => {
       if (result.Status == true) {
-        this.designations = result.Data
+        this.designations = result.Data;
+      }
+    });
+  }
+
+  // SOLE-PROPRIETOR-GRADE-FILTER-2026-02
+  get filteredDesignations(): any[] {
+    const list = this.designations || [];
+    if ((this.associateEntityTypeName || '').trim().toLowerCase().replace(/\s+/g, ' ') === 'solo proprietor') {
+      return list.filter((d: any) => (d.Name || '').trim().toLowerCase() === 'proprietor');
+    }
+    return list;
+  }
+
+  loadAssociateEntityType(associateId: any) {
+    if (!associateId) { this.associateEntityTypeName = ''; return; }
+    this.associateService.GetAssociateEntityDetailsByAssociateId(associateId).subscribe((result: any) => {
+      if (result && result.Status === true && result.Data) {
+        this.associateEntityTypeName = result.Data.EntityType || '';
+        // If current selection is no longer in the filtered list, clear it so user re-picks.
+        const allowed = this.filteredDesignations.map((d: any) => d.Id);
+        if (this.objEmployee && this.objEmployee.DesignationId != null && allowed.length && !allowed.includes(this.objEmployee.DesignationId)) {
+          this.objEmployee.DesignationId = (allowed.length === 1 ? allowed[0] : null);
+        }
       }
     });
   }
