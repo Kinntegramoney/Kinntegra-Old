@@ -1,7 +1,9 @@
 const emailEngine = require('../models/emailengine.model');
 // const smsEngine = require('../models/smsengine.model');
-const associateController = require('../controllers/associate.controller');
-const employeeController = require('../controllers/employee.controller');
+// CIRCULAR-DEP-FIX-2026-02 - removed unused imports of associate.controller + employee.controller
+// to break a Node circular dependency that left `exports.SendRealCommunicationMessage` undefined
+// at runtime inside those controllers (TypeError crashed /sendnotificationsupervisor and froze
+// the Angular 'Proceed' spinner on employee-certification).
 const io = require('socket.io-client');
 
 const NotificationEngine = function () {

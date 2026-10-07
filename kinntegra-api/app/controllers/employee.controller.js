@@ -2336,7 +2336,7 @@ exports.SendNotificationSupervisor = async (req, res) => {
                     RecordType: 'General'
                 };
 
-                notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData));
+                try { notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData)); } catch (e) { console.log('SendRealCommunicationMessage failed (non-blocking):', e && e.message); }
             }
 
             res.status(200).send({ Status: true, Message: "Notification saved successfully.", Data: null });
@@ -2406,7 +2406,7 @@ exports.SendSelfNotificationSupervisor = async (req, res) => {
                     RecordType: 'General'
                 };
 
-                notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData));
+                try { notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData)); } catch (e) { console.log('SendRealCommunicationMessage failed (non-blocking):', e && e.message); }
             }
 
             res.status(200).send({ Status: true, Message: "Notification saved successfully.", Data: null });
@@ -2488,7 +2488,7 @@ exports.SendSelfRejectedNotification = async (req, res) => {
                     RecordType: 'General'
                 };
 
-                notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData));
+                try { notificationEngine.SendRealCommunicationMessage(JSON.stringify(notificationData)); } catch (e) { console.log('SendRealCommunicationMessage failed (non-blocking):', e && e.message); }
 
                 // emailEngine.SendSelfRejection(notificationAppUsers[i].Email, employeeName, rejectedData.RejectionMessage);
             }
