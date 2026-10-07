@@ -17,6 +17,7 @@ import { AlertDialogComponent } from '../../templates/alert-dialog/alert-dialog.
 import { EmployeeRejectionModalComponent } from '../../templates/employee-rejection-modal/employee-rejection-modal.component';
 import { DocumentPreviewModalComponent } from '../../templates/document-preview-modal/document-preview-modal.component';
 import { AppCryptoService } from '../../services/app-crypto.service';
+import { AssociateService } from '../../services/associate.service';
 import { AnimationItem } from 'lottie-web';
 import { LottieComponent, provideLottieOptions, AnimationLoader, AnimationOptions } from 'ngx-lottie';
 import { FileDisplayNamePipe } from "../../file-display-name.pipe";
@@ -30,7 +31,7 @@ import { FileDisplayNamePipe } from "../../file-display-name.pipe";
     provideLottieOptions({
       player: () => import(/* webpackChunkName: 'lottie-web' */ 'lottie-web'),
     }),
-    AnimationLoader, EmployeeService, AppCryptoService,
+    AnimationLoader, EmployeeService, AssociateService, AppCryptoService,
     { provide: NgbDateAdapter, useClass: CustomNgbDateAdapter },
     { provide: NgbDateParserFormatter, useClass: CustomNgbDateParserFormatter },
   ],
@@ -105,6 +106,10 @@ export class EmployeeCertificationComponent {
 
   rejectButtonClicked = false;
 
+  // MFD-OPTIONAL-OTHER-CERT-2026-02 - when the parent associate's profession is MFD
+  // the 'Other Certificate Details' section becomes optional (no validation on degree/proof).
+  isAssociateProfessionMFD: boolean = false;
+
   documentModalOptions: NgbModalOptions = {
     backdrop: 'static',
     keyboard: false,
@@ -122,6 +127,7 @@ export class EmployeeCertificationComponent {
     private activatedroute: ActivatedRoute,
     private employeeService: EmployeeService,
     private appCryptoService: AppCryptoService,
+    private associateService: AssociateService,
   ) { }
 
   ngOnInit() {
@@ -364,6 +370,15 @@ export class EmployeeCertificationComponent {
         var data = result.Data;
 
         this.CertificationType = data.EmployeeSubDepartmentData;
+
+        // MFD-OPTIONAL-OTHER-CERT-2026-02 - look up parent associate's profession.
+        if (data.AssociateId) {
+          this.associateService.GetAssociateGeneralInfoByAssociateId(data.AssociateId).subscribe((assocResult: any) => {
+            if (assocResult && assocResult.Status === true && assocResult.Data && assocResult.Data.Profession) {
+              this.isAssociateProfessionMFD = (assocResult.Data.Profession.toLowerCase().trim() === 'mfd');
+            }
+          });
+        }
 
         this.showNism = false;
         this.showEun = false;
@@ -994,7 +1009,7 @@ export class EmployeeCertificationComponent {
 
         }
 
-        if (this.showOther == true) {
+        if (this.showOther == true && !this.isAssociateProfessionMFD) {
           if (this.objEmployeeCertificateDetails.DegreeName == "") {
             this.appErrors.push({ Title: 'Degree name cannot be blank.' });
           }

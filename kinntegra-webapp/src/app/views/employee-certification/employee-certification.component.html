@@ -394,7 +394,7 @@
                                                 </div>
                                                 <div class="col-sm-8 course_name">
                                                     <div class="form-group">
-                                                        <label for="course_name">Name of Course/Degree <span
+                                                        <label for="course_name">Name of Course/Degree <span *ngIf="!isAssociateProfessionMFD"
                                                                 class="required-sign">*</span></label>
                                                         <input type="text" id="course_name" class="form-control"
                                                             value="" name="course_name" aria-describedby="course_name"
@@ -407,10 +407,10 @@
                                                     <div class="form-group">
                                                         <label for="course_upload" class="w-100">PROOF
 
-                                                            <span class="required-sign">*</span>
+                                                            <span *ngIf="!isAssociateProfessionMFD" class="required-sign">*</span>
                                                         </label>
                                                         <label for="course_upload" class="btn input-btn w-100"
-                                                        [ngClass]="{'input-btn-primary': (degreeCertificateDocumentFileName != ''), 'input-btn-danger': (degreeCertificateDocumentFileName == '')}" 
+                                                        [ngClass]="{'input-btn-primary': (degreeCertificateDocumentFileName != '' || isAssociateProfessionMFD), 'input-btn-danger': (degreeCertificateDocumentFileName == '' && !isAssociateProfessionMFD)}" 
                                                         [ngbTooltip]="degreeCertificateDocumentFileName" tooltipClass="custom-tooltip" placement="bottom">
                                                             <svg width="24" height="24" viewBox="0 0 24 24">
                                                                 <use xlink:href="#upload" />
@@ -445,7 +445,7 @@
                                                 </div>
                                                 <div class="col-sm-8 course_no">
                                                     <div class="form-group">
-                                                        <label for="course_no">COURSE CERTIFICATE NO <span
+                                                        <label for="course_no">COURSE CERTIFICATE NO <span *ngIf="!isAssociateProfessionMFD"
                                                                 class="required-sign">*</span></label>
                                                         <input type="text" id="course_no" class="form-control" value=""
                                                             name="course_no" aria-describedby="course_no"
