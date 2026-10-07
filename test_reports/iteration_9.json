@@ -1,0 +1,23 @@
+{
+  "summary": "Live production smoke/regression for Challan Download fix on https://www.kinntegra.co.in. All 7 success criteria passed. Login SUPERADMIN/Password@123/PIN 123456 lands on /leads. Navigated to Trade Logs -> Challan Download tab (columns: CLIENT NAME, BANK, CHEQUE NO., CHEQUE DATE, GROUP ID, CHALLAN NO., AMOUNT present). Searched 'Meet Dhiresh Shah' -> exactly 1 row returned (BANK OF INDIA, 499353, 07-10-2026, Group ID empty, Challan No. empty, Amount 15000). Three-dot dropdown now shows 'Download Challan' item with data-testid='download-challan-btn' (previously was empty for this row). Click triggered GET /api/log/getchallandocument/{encrypted-id} -> HTTP 200, Status:true, PDFFileContent returned (anchor href data URL length 3872 chars). <a download='19941012026100723.pdf'> was created and clicked - filename falls back to UniqueId as designed, does NOT start with '.' ✅. Regression on Niharika Kumbhare (DepositChallanNumber='A071060101') still downloads as 'A071060101.pdf' - unchanged behavior ✅. Bundle main-LKQDKDLB.js confirmed served.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Minor: The data-testid='download-challan-btn' is a shared id across all rows. In Angular this is acceptable since only one dropdown-menu.show is rendered at a time, but for stricter E2E stability consider making it unique (e.g., download-challan-btn-{rowId}).",
+    "Minor: Filename sanitation should also guard against null/undefined ClientName when falling back to 'Challan-<ClientName>'; verified the UniqueId fallback kicks in first for Meet Dhiresh so this did not fire in this scenario."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (frontend-only test)", "frontend": "100%"},
+  "test_credentials": "SUPERADMIN / Password@123 / PIN 123456 (production - DO NOT alter data)",
+  "seed_data_creation": "None - live prod, no mutations performed. Only GET /api/log/getchallandocument/* was invoked (read-only).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Live Azure prod. Trade Log route is /tradelog (not /trade-log). Table uses ngx-datatable (datatable-body-row), NOT standard tbody/tr. To find rows use '[role=row], datatable-body-row'. The 3-dot icon is a <button class='dropdown-toggle btn btn-view bg-gray me-2'> with ngbdropdowntoggle; the <i class='icon-dots'> inside is purely visual. The dropdown menu is rendered outside the row via ngbDropdown container, so data-testid='download-challan-btn' is a single global element whose visibility toggles. Hooking HTMLAnchorElement.prototype.click captured the download attribute without needing an actual browser download event (headless-safe).",
+  "rca of the issue": "FIX VERIFIED. (a) *ngIf=\"row.DepositChallanNumber!=''\" removed - Download Challan item now ALWAYS shows in dropdown. (b) onDownloadChallanClicked fallback chain works end-to-end on prod: DepositChallanNumber ('' for Meet Dhiresh) -> UniqueId ('19941012026100723') -> used as filename '19941012026100723.pdf'. For Niharika Kumbhare DepositChallanNumber is 'A071060101' so filename stays 'A071060101.pdf'. No .pdf-only filename seen; Chrome will accept the download."
+}

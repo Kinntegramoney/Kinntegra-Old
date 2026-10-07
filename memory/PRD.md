@@ -1051,3 +1051,34 @@ BACKLOG (deferred):
 - If other NODAL banks surface the same error, add their BSECodes to BSE_NETBANKING_DISABLED_BSECODES.
 - (Optional) Promote the blacklist to a BIT column on Bank for self-service via admin UI.
 
+
+## 2026-02 - Challan Download not working for cheques with empty DepositChallanNumber (LIVE, verified)
+Report: On Trade Log -> Challan Download tab, 'Meet Dhiresh Shah' (BANK OF INDIA, cheque 499353,
+amount 15000) had empty Group ID / Challan No columns. The three-dot action menu was blank -> user
+could not download even though the PDF existed in the DB.
+RCA:
+- ClientTransactionPaymentCheque Id=98 has UniqueId='19941012026100723', GroupId='',
+  DepositChallanNumber='', PDFFileContent=2882 bytes.
+- Angular template guarded the Download link with `*ngIf="row.DepositChallanNumber!=''"` ->
+  hidden entirely when challan not yet batched by Ops.
+- Even with the guard removed, onDownloadChallanClicked set the filename to
+  `DepositChallanNumber + '.pdf'` -> empty name -> '.pdf' -> Chrome silently drops downloads
+  with filenames starting with '.'.
+FIX (frontend-only, bundle main-LKQDKDLB.js on live):
+- trade-log.component.html: removed `*ngIf="row.DepositChallanNumber!=''"`, added
+  data-testid='download-challan-btn'.
+- trade-log.component.ts: onDownloadChallanClicked now guards on PDFFileContent presence and
+  computes filename as DepositChallanNumber -> UniqueId -> 'Challan-<ClientName>' with
+  [^A-Za-z0-9._-] sanitised to '_'.
+VERIFIED (iteration_9.json, 7/7 live frontend tests):
+- Download Challan menu item now visible for Meet Dhiresh Shah.
+- Click triggers GET /api/log/getchallandocument/{id} 200 OK with PDFFileContent populated.
+- Anchor download attribute = '19941012026100723.pdf' (fallback to UniqueId as designed).
+- Regression: Niharika Kumbhare (DepositChallanNumber='A071060101') still downloads as
+  'A071060101.pdf' - unchanged.
+BACKLOG (LOW, from testing-agent review):
+- data-testid is shared across rows; refactor to download-challan-btn-{rowId} for stricter E2E.
+- Null-safe ClientName in the final 'Challan-<ClientName>' fallback.
+ROLLBACK: /app/deploy/kinntegrawebapp-live-backup/index.html.pre-challanfix (prior
+main-EPLOXEH6.js still in wwwroot).
+
