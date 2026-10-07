@@ -1129,3 +1129,32 @@ FOLLOW-UPS (not done this session):
   Ops re-request). PDF content is intact so Download still works via UniqueId fallback.
 - Consider hardening the SPs themselves (WHERE @GroupId <> '' guard) as a second
   belt-and-braces layer.
+
+## 2026-02 — Meet Dhiresh Shah: GroupId / Challan No. backfilled from embedded PDF (LIVE)
+SYMPTOM: After the UI fallback shipped, user confirmed the fallback was showing the
+UniqueId (`19941012026100723`) in both GROUP ID and CHALLAN NO. columns, which was
+misleading - the real values existed and could be seen on the challan PDF itself.
+SOLUTION:
+1. Downloaded the embedded PDF (`PDFFileContent`, 2882 bytes) from CTPC Id=98 and
+   OCR'd it to read the authoritative values that BSE had stamped on the challan:
+     Group Id: 26100727687
+     Deposit Slip No (DepositChallanNo): A071060100
+   (Also visible on PDF: cheque 499353, 07/10/2026, BANK OF INDIA, KWPL000377,
+   A/c 100710110004112, IFSC BKID0001007, Pickup Point Panaji / Miramar, Amount 15000.)
+2. Backfilled DB via direct UPDATE on ClientTransactionPaymentCheque.Id=98:
+     UPDATE ClientTransactionPaymentCheque
+     SET GroupId = '26100727687', DepositChallanNumber = 'A071060100',
+         Modified = SYSUTCDATETIME()
+     WHERE Id = 98;
+3. Also corrected the overwritten BSE audit trail on ClientTransactionPayment:
+     SET BSEStatus = 1, BSEResponse = 'DEPOSIT CHALLAN PDF GENERATED'
+   (It had been clobbered to the retry's "DepositChallan No Should not be Blank".)
+VERIFIED: SP `GetClientTransactionPaymentChequeDetails` now returns the correct values
+in both the UI and from the backend direct call. UI fallback (UniqueId-with-tooltip)
+remains in place as a safety net for any future row where this ever recurs - but with
+the backend overwrite-guard also live, this exact regression cannot repeat.
+
+TECHNIQUE WORTH NOTING: when a BSE cheque collection row ends up with blank GroupId /
+DepositChallanNumber but the PDFFileContent is intact, the authoritative values are
+present on the generated PDF (BSE prints them). Pull the PDF from CTPC.PDFFileContent,
+extract text, read Group Id + Deposit Slip No off the slip - no BSE round-trip needed.
