@@ -1272,3 +1272,50 @@ RESIDUAL (not fixed, low risk):
   rows aren't referenced by any customer-facing SP I audited; leaving as audit trail.
 - Leads > Introduction tab search doesn't match on company name - pre-existing scope
   limitation, out of scope for this task.
+
+## 2026-02 — S P Ultraflex Account Creation: First-Holder name blank (LIVE fix)
+SYMPTOM: On Update Client > Account Creation screen for Hasvindersingh Kohli family,
+the "S P Ultraflex Systems Pvt Ltd" tab showed encrypted raw IDs in the FIRST HOLDER
+and DEFAULT BANK dropdowns (e.g. "4e2b484d49576c585261513d") instead of the display
+name. User reported "Sp ultra flex name not visible".
+
+ROOT CAUSE: Ops had actually created a complete PARALLEL KYC chain for S P Ultraflex
+under Client 639 (Hasvindersingh family) months ago, but never migrated the real
+account. There were TWO identical chains:
+  Chain OLD (Client 733): ClientKycProfile 1258 (PAN AAACS9226R)
+     -> ClientKycProfileCompany -> ClientCompany 26 "S P Ultraflex Systems Pvt Ltd"
+     -> ClientKycBank 1509 (Saraswat 284500100003770) + 1510 (Deutsche 000026317430019)
+  Chain NEW (Client 639): ClientKycProfile 3134 (PAN AAACS9226R)
+     -> ClientKycProfileCompany -> ClientCompany 62 "S P Ultraflex Systems Private Limited"
+     -> ClientKycBank 3033 (Saraswat) + 3034 (Deutsche)   [identical banks, same account/IFSC]
+
+CA 1261 + the three mandates were pointing at the OLD chain (KYC 1258 / Banks 1509
+and 1510). The Account Creation dropdown uses GetClientKycProfileAccount which filters
+"ckp.ClientId = @ClientId" (639 here) - so it only returned KYC 3134, not 1258. The
+form's selected value (encrypted KYC 1258) had no matching option -> raw encrypted
+ID rendered. Same story for Bank.
+
+FIX (all on live, atomic transaction):
+  UPDATE ClientAccountHolder   SET ClientKycProfileId = 3134 WHERE Id = 11672;  -- was 1258
+  UPDATE ClientAccountMandate  SET ClientKycBankId    = 3033 WHERE Id = 1899;   -- was 1509
+  UPDATE ClientAccountMandate  SET ClientKycBankId    = 3034 WHERE Id = 1900;   -- was 1510
+  UPDATE ClientAccountMandate  SET ClientKycBankId    = 3033 WHERE Id = 1901;   -- was 1509
+
+Pre-check confirmed those were the ONLY references to KYC 1258 / banks 1509 / 1510 -
+no transactions, nominees, or any other FK points at the legacy chain. After the
+updates: 0 stale refs remain.
+
+VERIFIED by SP execution:
+- GetClientKycProfileAccount(639,0,0) now returns KYC 3134 "S P Ultraflex Systems
+  Private Limited" (ProfileType='C', TaxStatus Company) so the First Holder dropdown
+  on Account Creation will resolve to the proper display name.
+- GetClientAccountList(6) still returns CA 1261 under "Hasvindersingh Kohli & Family",
+  Holder "S P Ultraflex Systems Private Limited" (new chain's company name).
+- GetClientMandateDetailsByClientAccountId(1261) returns all 3 mandates with the
+  correct bank names (Saraswat / Deutsche) resolved from banks 3033/3034.
+
+LEGACY ORPHANS (left as audit data, safe to clean up later):
+- ClientKycProfile 1258 (Client 733) - no holders / nominees / mandate refs
+- ClientKycBank 1509, 1510 (under KYC 1258) - no mandate refs
+- ClientCompany 26 (Client 733) - no account/holder refs
+- Client 733 - IsActive=true (set earlier) but now effectively a shell
