@@ -1192,3 +1192,54 @@ GroupId / Challan No. are blank).
 With the overwrite-guard also shipped (transaction.controller.js
 "CHALLAN-OVERWRITE-GUARD-2026-02"), new occurrences of this exact race-after-success
 pattern cannot recur.
+
+## 2026-02 — S P Ultraflex (UCC 0000000045) re-linked under Hasvindersingh Kohli & Family (LIVE)
+SYMPTOM: UCC 0000000045 "S P Ultraflex Systems Pvt Ltd" was NOT appearing in Lead
+Management > Accounts tab, though it DID appear in the Introduction section of
+"Hasvindersingh Kohli & Family". The user confirmed the mandate (BSE 33274549,
+ClientAccountMandate.Id=1901) was in fact already tagged correctly to CA 1261 /
+UCC 0000000045 - the real problem was the parent ClientAccount row never surfaced
+in the SP that powers the Accounts tab.
+
+ROOT CAUSE: ClientAccount 1261 had ZERO rows in ClientAccountHolder. The SP
+`GetClientAccountList` INNER JOINs via ClientAccountHolder -> ClientKycProfile ->
+ClientKycProfileCompany -> ClientCompany, so with no holder bridge the account was
+dropped from every listing / family-grouped view. The Introduction section uses a
+different SP path (via Client.Id -> ClientCompany direct) which is why it DID show
+up there.
+
+Additional data gaps found: ClientCompany 26 (S P Ultraflex) had TaxStatusId=1
+(Individual) instead of 4 (Company). Client 733 IsActive was 0.
+
+FIX (all on live, 2026-02-01):
+1. Inserted missing holder bridge:
+     INSERT INTO ClientAccountHolder (ClientAccountId, ClientKycProfileId,
+                                      SerialNumber, Created, Modified)
+     VALUES (1261, 1258, 1, SYSUTCDATETIME(), SYSUTCDATETIME());
+   -> New ClientAccountHolder.Id = 11672.
+2. Re-parented the account under Hasvindersingh Kohli family per user request:
+     UPDATE ClientAccount SET ClientId = 639 WHERE Id = 1261;
+   KYC chain (ClientKycProfile 1258, ClientCompany 26, Client 733) left untouched -
+   the account's holder name still resolves to "S P Ultraflex Systems Pvt Ltd"
+   via the ClientKycProfileCompany path.
+3. Fixed tax status + active flag:
+     UPDATE ClientCompany SET TaxStatusId = 4 WHERE Id = 26;  -- Individual -> Company
+     UPDATE Client SET IsActive = 1 WHERE Id = 733;           -- false -> true
+
+VERIFIED by executing GetClientAccountList @AssociateId=6:
+  { UCC: '0000000045', FamilyName: 'Hasvindersingh Kohli & Family',
+    AccountHolderName: 'S P Ultraflex Systems Pvt Ltd',
+    FirstAccountHolderName: 'S P Ultraflex Systems Pvt Ltd',
+    TaxStatusName: 'Company', City: 'Thane',
+    AssociateName: 'Primassure LLP', AssociateCode: '08' }
+
+CROSS-CHECK: zero existing transactions on CA 1261 (ClientTransactionAccount join
+returned 0), so the re-parent cannot have invalidated any transaction history.
+Mandate BSE 33274549 remains intact on CA 1261 (ClientAccountMandate.Id=1901,
+APPROVED, 1 Cr, Saraswat Co-op, A/c 284500100003770).
+
+NOTE: There's a historical "ghost" ClientCompany row Id=62 ("S P Ultraflex Systems
+Private Limited", ClientId=639) that was created separately when Ops added
+Ultraflex as a company reference under Hasvindersingh's family. It was NOT touched -
+it remains as documentary data. All real account/holder/KYC/mandate data still flows
+through Company 26 under Client 733.
