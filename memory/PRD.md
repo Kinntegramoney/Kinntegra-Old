@@ -1243,3 +1243,32 @@ Private Limited", ClientId=639) that was created separately when Ops added
 Ultraflex as a company reference under Hasvindersingh's family. It was NOT touched -
 it remains as documentary data. All real account/holder/KYC/mandate data still flows
 through Company 26 under Client 733.
+
+## 2026-02 — S P Ultraflex Transaction dropdown empty: typo'd PAN in feed (LIVE fix)
+After reparenting UCC 0000000045, the user confirmed on live that the Transaction
+screen showed TWO Client dropdown entries for S P Ultraflex Systems Pvt Ltd - one
+with the correct Company PAN AAACS9226R and a stray AAAPS9226R. Picking the stray
+PAN left the Account dropdown empty.
+
+ROOT CAUSE: FeedTransactionUccFolio.Id=3865 had FirstHolderPan='AAAPS9226R'
+(fourth char P instead of C), coming from an older CAMS/AMFI feed import. The SP
+GetClientTransactionProfiles unions ClientKycProfile (real) with
+FeedTransactionUccFolioView (feed), so the typo'd PAN surfaced as a phantom profile.
+GetClientAccountListByProfile keys on PANCardNumber -> no match for the typo ->
+empty Account dropdown.
+
+FIX: UPDATE FeedTransactionUccFolio SET FirstHolderPan='AAACS9226R' WHERE Id=3865
+(only 1 row affected). Pre-check confirmed no existing correct-PAN row for the same
+NewFolioNumber+ProductCode combo, so no PK/UK collision.
+
+VERIFIED: GetClientTransactionProfiles @AssociateId=6 now returns only the correct
+AAACS9226R profile for "S P Ultraflex Systems Pvt Ltd". GetClientAccountListByProfile
+with that PAN returns CA 1261 / UCC 0000000045 (SINGLE), so Account dropdown will
+populate and mandate 33274549 remains selectable.
+
+RESIDUAL (not fixed, low risk):
+- FeedTransactionPan rows Id=9550 (RecordType='name',IsDuplicate=0) and Id=7467
+  (RecordType='pan',IsDuplicate=1) still carry Pan='AAAPS9226R'. These feed-support
+  rows aren't referenced by any customer-facing SP I audited; leaving as audit trail.
+- Leads > Introduction tab search doesn't match on company name - pre-existing scope
+  limitation, out of scope for this task.
