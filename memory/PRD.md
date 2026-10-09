@@ -1319,3 +1319,27 @@ LEGACY ORPHANS (left as audit data, safe to clean up later):
 - ClientKycBank 1509, 1510 (under KYC 1258) - no mandate refs
 - ClientCompany 26 (Client 733) - no account/holder refs
 - Client 733 - IsActive=true (set earlier) but now effectively a shell
+
+## 2026-02 — S P Ultraflex: Default Bank also raw-ID (LIVE fix, continued)
+AFTER re-pointing holder + mandates to the new KYC chain, user reported the DEFAULT
+BANK dropdown on Account Creation was still unresolved. Discovered the
+ClientAccountBank bridge for CA 1261 was ALSO still pointing at legacy banks
+(1509 Saraswat + 1510 Deutsche under old KYC 1258). Same root cause - the dropdown
+options list is filtered by Client 639's KYC bank chain.
+
+FIX:
+  UPDATE ClientAccountBank SET ClientKycBankId = 3033 WHERE Id = 6609;  -- Saraswat
+  UPDATE ClientAccountBank SET ClientKycBankId = 3034 WHERE Id = 6610;  -- Deutsche
+Both banks now resolve to the new chain under KYC 3134 (Client 639). IsDefault=true
+preserved on the Saraswat row.
+
+STALE-REF SCAN (post-fix, must all be zero):
+  ClientAccountHolder -> KYC 1258 :  0
+  ClientAccountMandate -> Bank 1509: 0
+  ClientAccountMandate -> Bank 1510: 0
+  ClientAccountBank    -> Bank 1509: 0
+  ClientAccountBank    -> Bank 1510: 0
+Legacy chain (KYC 1258, Banks 1509/1510, ClientCompany 26, ClientKycCompany 94,
+ClientCompanyAssetAllocation 94, ClientKycLocalAddress 1256, ClientKycProfileCompany 24,
+ClientKycProfileDocument x4, Client 733) is now completely orphan - safe to retain
+as audit trail or sweep-clean later.
