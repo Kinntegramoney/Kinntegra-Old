@@ -1384,3 +1384,26 @@ FOLLOW-UPS (optional, agent can automate):
 - After ~48h, retry ASP S1 -> B2 (saves another ~₹2,000/mo)
 - Audit webapps' startup scripts (currently reinstall chromium+node every boot)
 - Rotate kinntegrakycarchive to Archive tier after 90 days
+
+## 2026-10-15 — Cost snapshot tooling (LIVE)
+Added:
+- /app/scripts/cost_snapshot.sh - calls Microsoft.CostManagement query API with 429
+  retry/backoff, appends one JSON line per run to /app/memory/cost-snapshots.jsonl.
+  Usage: ./cost_snapshot.sh [START END TAG]
+- /app/scripts/cost_diff.sh - diffs any two tagged snapshots.
+  Usage: ./cost_diff.sh <before-tag> <after-tag>
+
+Baselines captured today:
+- tag=sep26-reference         (2026-09-01 → 2026-09-30)  INR 31,950.24
+- tag=pre-exchange-baseline   (2026-10-01 → 2026-10-15)  INR 23,619.10 (MTD)
+
+Resources costing >INR 500 in Oct MTD (14 days + today's optimizations):
+- RI 5221d455 (orphan SQL reservation)   10,367
+- ASP (ran P1v3 for 14d, S1 today)        7,001
+- SQL DB kinntegra (S2 PAYG)              3,959
+- NAT Gateway                             2,102
+- rest                                     <200
+
+NEXT CHECK: once user confirms the RI exchange is done, run
+  ./cost_snapshot.sh 2026-10-01 2026-10-31 post-exchange-check
+  ./cost_diff.sh pre-exchange-baseline post-exchange-check
