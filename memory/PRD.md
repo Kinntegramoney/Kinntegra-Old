@@ -1407,3 +1407,53 @@ Resources costing >INR 500 in Oct MTD (14 days + today's optimizations):
 NEXT CHECK: once user confirms the RI exchange is done, run
   ./cost_snapshot.sh 2026-10-01 2026-10-31 post-exchange-check
   ./cost_diff.sh pre-exchange-baseline post-exchange-check
+
+## 2026-10-15 — Tradelog 500/502 root cause + fix (LIVE)
+Reported symptom: `GET /api/log/gettradelog` returned 500/502 on live prod.
+
+### Diagnosis
+- SP `GetClientTransactionList` had **hardcoded date literal `'2026-05-15'`** in one
+  `NOT IN` exclusion branch (lines 180-192 of the SP), where every other branch
+  correctly uses `@FromDate`/`@ToDate`. This was a stray debug edit left in prod
+  and silently excluded May 15 rows regardless of the queried range.
+- SP is intrinsically heavy: 11 UNION ALL branches over ClientTransaction + 3 unions
+  over Feed* tables (FeedKarvy307 403K rows, FeedCamsWbr2 462K rows). Full-week
+  range returns 2,379 rows / 1.9MB JSON.
+- Observed behavior on live after Azure App Service S1 downshift:
+  cold-start first call ≥120s → Azure proxy 502 (shown as "500" in UI).
+  Warm steady state ~50-54s for full week, ~2-3s for single day.
+- All date indexes on feed tables already exist (td_trdt, traddate on both
+  FeedCamsWbr2/a); ClientTransaction has IX_ClientTransaction_TxnDate.
+
+### Fix applied
+1. **SP `dbo.GetClientTransactionList`** - ALTER'd on live Azure SQL
+   (`kinntegra.database.windows.net.kinntegra`):
+   - Replaced the hardcoded `'2026-05-15'` → `@FromDate`/`@ToDate` on the one
+     offending `NOT IN` branch. Semantics identical to the rest of the SP.
+   - WITH RECOMPILE was tested and reverted — it made every call compile from
+     scratch (~26s overhead) with no payoff vs. cached plans.
+   - Backup of previous def: `/tmp/sp_backup_GetClientTransactionList_before.sql`
+     (also captured in commit).
+2. **Controller `app/controllers/applog.controller.js` `GetTradeLog`** -
+   uploaded to Kudu VFS at `/site/wwwroot/app/controllers/applog.controller.js`
+   (HTTP 204). Changes:
+   - Filter Employee-scoped rows BEFORE the TripleDES encrypt loop (saves 5×
+     encrypt per discarded row — material only when SP returns thousands of rows
+     and caller is Employee).
+   - Added structured log line
+     `[GetTradeLog] from=... to=... sqlMs=... rawRows=... outRows=...` for
+     future diagnosis without having to repro.
+   - NOT YET ACTIVE: Node `require` cache holds the previous module. Will
+     activate on next webapp restart. SP fix already live and effective.
+
+### Verification (post-SP fix, pre-controller-reload)
+- Single day Oct 15: HTTP 200 in 2.5s / 3KB
+- Full week Oct 9-15 (3 consecutive runs): HTTP 200 in 50s, 50s, 58s / 1.9MB
+- Filter endpoint `/api/log/gettradelogfilter`: HTTP 200 in 4.5s
+- SP def confirmed no longer contains `'2026-05-15'` literal.
+
+### Pending
+- Webapp restart to pick up controller change (will trigger ~15-25 min cold
+  start due to startup script reinstalling chromium + node — P1 known issue).
+  Defer until next planned maintenance window or until Employee-role perf
+  becomes a complaint.

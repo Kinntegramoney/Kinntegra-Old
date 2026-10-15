@@ -15,14 +15,27 @@ exports.GetTradeLog = async (req, res) => {
     try {
         var dataList = [];
 
+        const tSql = Date.now();
         const readRequest = req.app.locals.db.request();
         readRequest.input("AssociateId", cryptoEngine.ParamDecrypt(associateId, true))
             .input("FromDate", fromDate)
             .input("ToDate", toDate)
             .input("PANCardNumber", PANCardNumber);
         const readResult = await readRequest.execute("GetClientTransactionList");
-        if (readResult.recordset.length > 0) {
-            dataList = readResult.recordset.map(item => {
+        const sqlMs = Date.now() - tSql;
+
+        // For Employee role, filter raw rows BEFORE encryption so we skip ~5 TripleDES ops
+        // per discarded row. Big win when the SP returns thousands of rows for an admin pane
+        // but the caller is scoped to a single employee.
+        let rawRows = readResult.recordset || [];
+        const isEmployee = req.User && req.User.user_role === 'Employee';
+        if (isEmployee && rawRows.length > 0) {
+            const empId = String(req.User.employee_id || '').toLowerCase();
+            rawRows = rawRows.filter(x => cryptoEngine.ParamEncrypt(x.EmployeeId, true).toLowerCase() === empId);
+        }
+
+        if (rawRows.length > 0) {
+            dataList = rawRows.map(item => {
                 const Id = cryptoEngine.ParamEncrypt(item.Id, true);
                 const ClientAccountId = cryptoEngine.ParamEncrypt(item.ClientAccountId, true);
                 const TransactionTypeId = cryptoEngine.ParamEncrypt(item.TransactionTypeId, true);
@@ -33,18 +46,11 @@ exports.GetTradeLog = async (req, res) => {
             });
         }
 
-        var data = [];
-
-        data = dataList;
-
-        if (req.User.user_role == 'Employee') {
-            data = dataList.filter(x => x.EmployeeId.toLowerCase() == req.User.employee_id.toLowerCase());
-        }
-
-        res.status(200).send({ Status: true, Message: "", Data: data });
+        console.log(`[GetTradeLog] from=${fromDate} to=${toDate} sqlMs=${sqlMs} rawRows=${(readResult.recordset||[]).length} outRows=${dataList.length}`);
+        res.status(200).send({ Status: true, Message: "", Data: dataList });
     }
     catch (err) {
-        console.log(err);
+        console.log('[GetTradeLog] error:', err);
         res.status(500).send(errorMessage);
     }
 };
