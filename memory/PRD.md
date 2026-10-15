@@ -1343,3 +1343,44 @@ Legacy chain (KYC 1258, Banks 1509/1510, ClientCompany 26, ClientKycCompany 94,
 ClientCompanyAssetAllocation 94, ClientKycLocalAddress 1256, ClientKycProfileCompany 24,
 ClientKycProfileDocument x4, Client 733) is now completely orphan - safe to retain
 as audit trail or sweep-clean later.
+
+## 2026-10 — Azure cost reduction program (LIVE)
+Baseline: Sep-26 ₹31,950 pre-tax (up from Aug ₹24,072 - a ₹7,900 spike).
+Target: back to ≤ ₹20,000/mo.
+
+ACTIONS COMPLETED ON PROD 2026-10-15:
+1. Deleted MySQL flexibleServer `kinntegra` (B1ms, stopped, 0 apps bound) ...... -₹2,168/mo
+2. Downshifted App Service Plan `ASP-DefaultResourceGroupnull-8391` P1v3 -> S1
+   (S1 chosen over B2: SMB share still had ~22GB from deleted site; S1's 50GB
+   quota fits, B2's 10GB didn't. Will retry B2 after Azure reaps the orphan
+   share data) ................................................................ -₹5,113/mo
+3. Log Analytics workspace daily ingest cap -> 0.1 GB (retention stayed at 30d
+   due to SKU minimum) ........................................................ -₹500/mo
+4. Budget `kinntegra-monthly-22k` created with 80%/100%/forecast alerts to
+   shashikantv@kinntegra.co.in via Microsoft.Consumption REST
+5. Archived kinntegrawebsite /home/site/wwwroot/storage/app/public/downloads
+   (14.66 GB, 50,227 KYC files) to `kinntegrakycarchive/kinntegrawebsite-storage`
+   (Standard_LRS Cool tier, Central India) via azcopy sync in 3.1 min, 0 failures,
+   source size matched destination exactly before source deletion.
+6. Deleted `kinntegrawebsite` webapp (legacy Laravel, --keep-empty-plan
+   --keep-metrics). SSL certs preserved for future reactivation.
+7. Purged 5.4 GB of >30-day-old AMFI/CAMS/Karvy feed cache from kinntegraapi
+   /home/site/wwwroot/public/downloads/{amfi,cams,karvy}.
+8. Set WEBSITES_CONTAINER_START_TIME_LIMIT=1800 on kinntegraapi to accommodate
+   the apt-get+chromium+npm install startup script on the smaller S1 instance.
+   Container warm-up now takes ~5-7 min after a SKU change but succeeds.
+9. All 3 remaining webapps verified HTTP 200: kinntegraapi, kinntegrawebapp,
+   kinntegrarcomm (via both azurewebsites.net and custom domains).
+
+PROJECTED MONTHLY (post-fixes): ~₹24,130 (vs Sep ₹31,950).
+
+PENDING - requires user to perform in Azure portal:
+- Exchange stale SQL Reservation (currently billing ₹10,319/mo but NOT offsetting
+  the S2 DB which also bills ₹7,936 PAYG - double-paying). Portal:
+  All services -> Reservations -> select SQL RI -> Exchange -> SQL DB Standard
+  S2 (DTU). Saves ₹7,936/mo, bringing total to ~₹16,200/mo (below ₹20K target).
+
+FOLLOW-UPS (optional, agent can automate):
+- After ~48h, retry ASP S1 -> B2 (saves another ~₹2,000/mo)
+- Audit webapps' startup scripts (currently reinstall chromium+node every boot)
+- Rotate kinntegrakycarchive to Archive tier after 90 days
