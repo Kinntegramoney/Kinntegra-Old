@@ -1485,3 +1485,14 @@ rows / 1.6MB — user naturally interpreted the long wait as "stuck".
   resolved on its own (Azure App Service recycled the container after the
   prior startup probe timed out). The startup script still reinstalls
   chromium+node on every boot — pending P1 fix.
+
+## 2026-10-16 — Tradelog default range: 1 day → 5 days (LIVE)
+User requested the default range be 5 days instead of 1 day.
+- `trade-log.component.ts`: `fromDate` default now `istDate(-4)` (today-4), `toDate` stays
+  `istDate(0)` (today) → 5-day window.
+- Rebuilt Angular prod bundle, uploaded new `main-2LM2XLLZ.js` + `index.html` to Kudu on
+  `kinntegrawebapp`. Styles hash unchanged.
+- Verified on live as Super Admin: date picker reads `12/10/2026 - 16/10/2026`.
+- Expected API load time ~45-50s for a 5-day SA range (same SP as 7-day case,
+  minus a few hundred rows). Loading spinner shows throughout — not a bug, just the
+  intrinsic SP cost until it's rewritten.

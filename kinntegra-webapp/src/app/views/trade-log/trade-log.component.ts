@@ -48,7 +48,7 @@ export class TradeLogComponent {
   // currently needs ~25s + encrypt loop to serve a 7-day SA range (~2k rows / 1.6MB),
   // which the UI used to interpret as a "stuck" spinner. User can still pick a wider
   // range via the date picker; only the initial auto-load is scoped to today.
-  fromDate: NgbDate | null = TradeLogComponent.istDate(0);
+  fromDate: NgbDate | null = TradeLogComponent.istDate(-4);
   toDate: NgbDate | null = TradeLogComponent.istDate(0);
 
   static istDate(offsetDays: number): NgbDate {
