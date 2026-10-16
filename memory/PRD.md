@@ -1457,3 +1457,31 @@ Reported symptom: `GET /api/log/gettradelog` returned 500/502 on live prod.
   start due to startup script reinstalling chromium + node — P1 known issue).
   Defer until next planned maintenance window or until Employee-role perf
   becomes a complaint.
+
+## 2026-10-16 — Tradelog "continuously loading" fix (LIVE)
+Reported after yesterday's P0 fix: with Super Admin logged in on live, the Trade Log
+page sat on "Loading data... Please wait..." indefinitely for the 7-day default
+range (Oct 10-16). API call itself was returning HTTP 200 in ~50-61s with 2,104
+rows / 1.6MB — user naturally interpreted the long wait as "stuck".
+
+### Fix (approved: quick UI fix)
+- `src/app/views/trade-log/trade-log.component.ts` line 47 — default
+  `fromDate` changed from `TradeLogComponent.istDate(-6)` (today-6) to
+  `istDate(0)` (today). Picker still allows wider ranges on demand.
+- Rebuilt Angular bundle (prod config): new `main-GHTX2MWM.js`.
+- Uploaded `main-GHTX2MWM.js` + updated `index.html` to Kudu VFS on
+  `kinntegrawebapp`. `styles-MHRHYVYH.css` hash unchanged so skipped.
+- Verified via screenshot on https://kinntegra.co.in/tradelog as Super Admin:
+  initial load shows "16/10/2026 - 16/10/2026" (today only), 1 row, data
+  rendered in <2s, no stuck spinner.
+
+### Note on API side
+- SP `GetClientTransactionList` is intrinsically ~25s for a 7-day SA range
+  (11 UNIONs over ClientTransaction + 3 UNIONs over Feed* 400K+ row tables).
+  Node adds ~25s on top (encrypt 5 columns × 2,100 rows + 1.6MB response).
+- Not a bug — just by-design heavy. Will need a proper rewrite in a UAT
+  environment later, same category as Issue 2 "Ambar Path B".
+- The container cold-start spiral at 02:50 UTC today was unrelated and
+  resolved on its own (Azure App Service recycled the container after the
+  prior startup probe timed out). The startup script still reinstalls
+  chromium+node on every boot — pending P1 fix.
