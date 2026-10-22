@@ -12,3 +12,14 @@
     color: #ed4337;
     font-weight: 600;
 }
+/* PAGINATION-FIX-2026-10-22c: inline folio list per holder (replaces dropdown) */
+.folio-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 0;
+}
+.folio-cell-item {
+    font-size: 0.85rem;
+    line-height: 1.3;
+}

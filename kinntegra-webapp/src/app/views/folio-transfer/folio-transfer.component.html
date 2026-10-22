@@ -45,16 +45,13 @@
                                     <ng-template ngx-datatable-header-template let-column="column">Folios</ng-template>
                                     <ng-template ngx-datatable-cell-template let-rowIndex="rowIndex" let-value="value"
                                         let-row="row">
-                                        <span *ngIf="row.FolioLists.length == 1">{{row.SelectedFolio.FolioNumber }} ->
-                                            {{row.SelectedFolio.FundDescription}}</span>
-                                        <div class="form-control ng-select-form-control"
-                                            *ngIf="row.FolioLists.length > 1">
-                                            <ng-select name="folio-list-{{rowIndex}}" [(ngModel)]="row.SelectedFolio"
-                                                placeholder="Multiple Folios Available" [virtualScroll]="false" [dropdownPosition]="'bottom'" appendTo="body">
-                                                <ng-option *ngFor="let folioItem of row.FolioLists"
-                                                    [value]="folioItem">{{folioItem.FolioNumber }} ->
-                                                    {{folioItem.FundDescription}}</ng-option>
-                                            </ng-select>
+                                        <!-- All folios for the holder shown inline; the Transfer modal lets the
+                                             user tick which ones to transfer, so no dropdown is needed here. -->
+                                        <div class="folio-cell">
+                                            <div *ngFor="let folioItem of row.FolioLists" class="folio-cell-item">
+                                                <strong>{{folioItem.FolioNumber}}</strong>
+                                                <span class="text-muted"> &rarr; {{folioItem.FundDescription}}</span>
+                                            </div>
                                         </div>
                                     </ng-template>
                                 </ngx-datatable-column>
