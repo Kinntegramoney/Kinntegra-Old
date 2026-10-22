@@ -713,44 +713,42 @@ exports.UpdateFeedTransactionUccFolioFamilyTag = async (req, res) => {
 };
 
 exports.GetFeedTransactionUccFolioTransfer = async (req, res) => {
+    // PAGINATION-FIX-2026-10-22: switched to server-side paging + search. SP now
+    // returns 100 narrow rows (15 cols) by default instead of 28,314 wide rows
+    // (168 cols). Prevents the Node OOM we were hitting on S1 (1.75GB).
     const UserId = cryptoEngine.ParamDecrypt(req.User.user_id, true);
-    var UserRole = 'SA';
-    var AssociateId = cryptoEngine.ParamEncrypt('0', true);
+    const Page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const PageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 100, 1), 1000);
+    const Search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 200) : '';
+
     try {
-        var dataList;
-
-        const readAssociateRequest = req.app.locals.db.request();
-        readAssociateRequest.input("AppUserId", UserId);
-        const associateResult = await readAssociateRequest.execute("GetAppUserAssociate");
-        if (associateResult.recordset.length > 0) {
-            let associateData = associateResult.recordset[0];
-            AssociateId = cryptoEngine.ParamEncrypt(associateData.AssociateId, true);
-            UserRole = 'Associate';
-            //   UserFirstName = (associateData.EntityName == '') ? associateData.Name : associateData.EntityName;
-            //   IsPrimaryAssociate = associateData.IsPrimaryAssociate;
-        }
-
+        const tSql = Date.now();
         const readRequest = req.app.locals.db.request();
-        readRequest.input("AppUserId", UserId);
+        readRequest.input("AppUserId", UserId)
+            .input("Page", Page)
+            .input("PageSize", PageSize)
+            .input("Search", Search);
         const readResult = await readRequest.execute("GetFeedTransactionUccFolioTransfer");
-        if (readResult.recordset.length > 0) {
-            dataList = readResult.recordset;
-        }
+        const sqlMs = Date.now() - tSql;
 
-        var data;
-        if (dataList != null) {
-            data = dataList.map(item => {
-                const Id = cryptoEngine.ParamEncrypt(item.Id, true);
-                const FolioLists = (item.FolioLists != '') ? JSON.parse(item.FolioLists) : [];
+        const rawRows = readResult.recordset || [];
+        const totalCount = rawRows.length > 0 ? (rawRows[0].TotalCount || 0) : 0;
 
-                return { ...item, Id, FolioLists };
-            });
-        }
+        // Each row is already one unique (dedup) folio; wrap it as a single-element
+        // FolioLists array so the existing frontend contract (row.FolioLists.length)
+        // keeps working without having to re-ship it today.
+        const data = rawRows.map(item => {
+            const Id = cryptoEngine.ParamEncrypt(item.Id, true);
+            const FolioLists = [{ FolioNumber: item.FolioNumber, FundDescription: item.FundDescription }];
+            const { TotalCount, ...rest } = item;
+            return { ...rest, Id, FolioLists };
+        });
 
-        res.status(200).send({ Status: (data != null), Message: "", Data: data });
+        console.log(`[GetFeedTransactionUccFolioTransfer] page=${Page} pageSize=${PageSize} search="${Search}" sqlMs=${sqlMs} outRows=${data.length} total=${totalCount}`);
+        res.status(200).send({ Status: true, Message: "", Data: data, TotalCount: totalCount, Page, PageSize });
     }
     catch (err) {
-        console.log(err);
+        console.log('[GetFeedTransactionUccFolioTransfer] error:', err);
         res.status(500).send(errorMessage);
     }
 };

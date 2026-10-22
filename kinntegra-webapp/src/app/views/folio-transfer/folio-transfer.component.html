@@ -16,8 +16,10 @@
                         <a (click)="activeTab = 1;" ngbNavLink>Folio Transfer</a>
                         <ng-template ngbNavContent>
                             <ngx-datatable class="material" [rows]="objFolioTransaferList" [columnMode]="ColumnMode.force"
-                                [rowHeight]="'auto'" [footerHeight]="50" [headerHeight]="50" [limit]="10"
-                                [scrollbarH]="true">
+                                [rowHeight]="'auto'" [footerHeight]="50" [headerHeight]="50"
+                                [externalPaging]="true" [count]="totalCount" [offset]="pageOffset" [limit]="pageSize"
+                                (page)="onDatatablePage($event)"
+                                [loadingIndicator]="isLoading" [scrollbarH]="true">
                                 <ngx-datatable-column name="SubBrokerCode" [width]="75" [sortable]="true"
                                     prop="SubBrokerCode">
                                     <ng-template ngx-datatable-header-template let-column="column">Code</ng-template>

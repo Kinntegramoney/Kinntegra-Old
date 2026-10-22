@@ -29,6 +29,13 @@ export class FolioTransferComponent {
   objSearchKeyword: string = '';
   objFolioTransaferList: any = [];
   objFolioTransferListAll: any = [];
+  // PAGINATION-FIX-2026-10-22: server-side paging. The underlying SP returns 28k
+  // orphan folios for SA; dumping them all crashed the API container (OOM).
+  pageSize: number = 100;
+  pageOffset: number = 0;
+  totalCount: number = 0;
+  isLoading: boolean = false;
+  private searchDebounce: any;
   // AUTO-MAP-ORPHAN-FOLIOS-2026-10
   autoResolveList: any[] = [];
   showAutoResolve: boolean = false;
@@ -45,27 +52,43 @@ export class FolioTransferComponent {
   }
 
   getFolioTransferList() {
-    this.objFolioTransaferList = [];
-    this.objFolioTransferListAll = [];
-
-    this.mismatchCasesService.GetFeedTransactionUccFolioTransfer().subscribe((result) => {
-      if (result.Status == true) {
-        this.objFolioTransaferList = result.Data.map((item: any) => {
-          let SelectedFolio = null;
-          if (item.FolioLists.length == 1) {
-            SelectedFolio = item.FolioLists[0];
-          }
-          const FirstHolderTooltip = `Pan: ${item.FirstHolderPan}`;
-          const SecondHolderTooltip = `Pan: ${item.SecondHolderPan}`;
-          const ThirdHolderTooltip = `Pan: ${item.ThirdHolderPan}`;
-          const GuardianTooltip = `Pan: ${item.GuardianPan}`;
-          const IsBusy = false;
-          return { ...item, SelectedFolio, FirstHolderTooltip, SecondHolderTooltip, ThirdHolderTooltip, GuardianTooltip, IsBusy };
-        });
-
-        this.objFolioTransferListAll = this.objFolioTransaferList;
+    this.isLoading = true;
+    const page = this.pageOffset + 1;
+    this.mismatchCasesService.GetFeedTransactionUccFolioTransfer(page, this.pageSize, (this.objSearchKeyword || '').trim()).subscribe({
+      next: (result: any) => {
+        this.isLoading = false;
+        if (result && result.Status === true) {
+          this.totalCount = result.TotalCount || 0;
+          this.objFolioTransaferList = (result.Data || []).map((item: any) => {
+            let SelectedFolio = null;
+            if (item.FolioLists && item.FolioLists.length == 1) {
+              SelectedFolio = item.FolioLists[0];
+            }
+            const FirstHolderTooltip = `Pan: ${item.FirstHolderPan}`;
+            const SecondHolderTooltip = `Pan: ${item.SecondHolderPan}`;
+            const ThirdHolderTooltip = `Pan: ${item.ThirdHolderPan}`;
+            const GuardianTooltip = `Pan: ${item.GuardianPan}`;
+            const IsBusy = false;
+            return { ...item, SelectedFolio, FirstHolderTooltip, SecondHolderTooltip, ThirdHolderTooltip, GuardianTooltip, IsBusy };
+          });
+          this.objFolioTransferListAll = this.objFolioTransaferList;
+        } else {
+          this.totalCount = 0;
+          this.objFolioTransaferList = [];
+          this.objFolioTransferListAll = [];
+        }
+      },
+      error: () => {
+        this.isLoading = false;
+        this.totalCount = 0;
+        this.objFolioTransaferList = [];
       }
     });
+  }
+
+  onDatatablePage(event: any): void {
+    this.pageOffset = event && typeof event.offset === 'number' ? event.offset : 0;
+    this.getFolioTransferList();
   }
 
   onTransfer(row: any) {
@@ -79,24 +102,13 @@ export class FolioTransferComponent {
   }
 
   searchClientRecord(): void {
-    switch (this.activeTab) {
-      case 1:
-        let filterResult1 = this.objFolioTransferListAll;
-
-        filterResult1 = filterResult1.filter((res: any) => {
-          return res.SubBrokerCode.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.FirstHolderName.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.SecondHolderName.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.ThirdHolderName.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.GuardianName.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.FirstHolderPan.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.SecondHolderPan.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.ThirdHolderPan.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.GuardianPan.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim());
-        });
-        this.objFolioTransaferList = [...filterResult1];
-        break;
-    }
+    // PAGINATION-FIX-2026-10-22: debounce + hit server; the full list no longer
+    // lives on the client.
+    if (this.searchDebounce) clearTimeout(this.searchDebounce);
+    this.searchDebounce = setTimeout(() => {
+      this.pageOffset = 0;
+      this.getFolioTransferList();
+    }, 300);
   }
 
   openAutoResolve() {

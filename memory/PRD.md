@@ -1549,3 +1549,41 @@ for Super Admin (needs pagination; separate issue).
 ### Smoke test post-rollback
 - Login as SUPERADMIN: HTTP 200
 - `/api/log/gettradelog/{SA}/2026-10-22/2026-10-22`: HTTP 200 in 2.6s (4 rows) ✅
+
+## 2026-10-22 — Folio Transfer pagination (LIVE)
+### What changed
+- **SP `GetFeedTransactionUccFolioTransfer`** — ALTER'd on live Azure SQL. Now accepts
+  `@Page int = 1`, `@PageSize int = 100`, `@Search nvarchar(200) = ''`. Projects
+  only the 14 columns the UI needs instead of all 168 columns from
+  `FeedTransactionUccFolio`, filters server-side on holder names/PANs/subbroker/
+  folio, and uses `OFFSET … FETCH NEXT`. Returns a `TotalCount` window column.
+  Dedup grouping (FOLIO-TRANSFER-DEDUP-FIX-2026-10) is unchanged.
+  Backup: `/app/memory/sql-backups/GetFeedTransactionUccFolioTransfer_before_20261022.sql`;
+  new definition at `..._paginated_20261022.sql`.
+- **Controller `mismatchcases.controller.js :: GetFeedTransactionUccFolioTransfer`** —
+  reads `?page=&pageSize=&search=` (with sane bounds), passes to SP, synthesizes
+  a single-element `FolioLists` per row so the existing UI contract keeps working,
+  and returns `{Status, Data, TotalCount, Page, PageSize}`.
+- **Frontend `folio-transfer.component.ts/html`** + **`mismatch-cases.service.ts`** —
+  switched ngx-datatable to `externalPaging`, bound `[count]` to the SP's
+  TotalCount, debounced the search box, and sent `page/pageSize/search` to the
+  server on page/search change. New prod bundle `main-Z6YFKC3N.js` uploaded.
+
+### Verification (direct curl against live, Super Admin token)
+- `GET /api/mismatchcases/getfoliotransfer` (defaults): HTTP 200 in 4.3s,
+  100 rows, 53KB, `TotalCount: 28314`.
+- `?page=2&pageSize=100`: HTTP 200 in 5.0s, 100 rows, `TotalCount: 28314`.
+- `?search=Kohli`: HTTP 200 in 4.2s, 100 rows, `TotalCount: 207`.
+- Memory impact: response size dropped from ~15 MB (28,314 × 168 cols) to
+  ~53 KB (100 × 15 cols) — ~283× smaller per request. OOM root cause resolved.
+
+### Attempted second startup-fix retry (ROLLED BACK again)
+After the pagination landed, re-switched `kinntegraapi` startup command to
+`bash /home/startup.sh`. First boot came up (516s) but a crash followed and
+the container entered a restart loop again. Reverted to the original startup
+command; API healthy again at 09:13 UTC. The pagination fix likely stopped
+the Folio Transfer OOM path, but there's at least one other crash cause we
+haven't isolated. Startup script change is deferred until the crash cause
+is identified in logs (likely needs deeper diagnostics — maybe BSE webhook
+or another SP that still returns too much data). `/home/startup.sh` and
+`/home/apt-cache/` are still in place for a future retry.

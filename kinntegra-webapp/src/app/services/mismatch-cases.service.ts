@@ -109,13 +109,14 @@ export class MismatchCasesService {
     return this.http.post<any>(environment.BASE_API_URL + '/api/mismatchcases/updatefamilyucc', inputData, httpAuthOptions);
   }
 
-  GetFeedTransactionUccFolioTransfer(): Observable<any> {
+  GetFeedTransactionUccFolioTransfer(page: number = 1, pageSize: number = 100, search: string = ''): Observable<any> {
     const httpAuthOptions = {
       headers: new HttpHeaders({
         'Content-Type': 'application/json',
         'x-access-token': AppGlobalService.CurrentSession,
         'X-Timezone-Offset': AppGlobalService.ClientTimeZone.GetTimezoneOffset()
-      })
+      }),
+      params: { page: String(page), pageSize: String(pageSize), search: search || '' }
     };
 
     return this.http.get<any>(environment.BASE_API_URL + '/api/mismatchcases/getfoliotransfer', httpAuthOptions);
