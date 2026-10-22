@@ -1,0 +1,4 @@
+{
+  "linuxFxVersion": "NODE|20-lts",
+  "startup": "apt-get update -yy && apt-get install chromium -yy && npm install -g node@18.17.1 --force && npm install --force && npm run start"
+}

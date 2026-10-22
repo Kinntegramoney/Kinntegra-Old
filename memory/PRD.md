@@ -1496,3 +1496,56 @@ User requested the default range be 5 days instead of 1 day.
 - Expected API load time ~45-50s for a 5-day SA range (same SP as 7-day case,
   minus a few hundred rows). Loading spinner shows throughout — not a bug, just the
   intrinsic SP cost until it's rewritten.
+
+## 2026-10-22 — Attempted P1 startup script fix (ROLLED BACK, partial progress)
+
+### Context
+User reported "Folio Transfer not opening anything" + "trade log loading continuously".
+Root cause: `kinntegraapi` container had just restarted at 07:04 UTC and was in a
+~15 min cold-start cycle (per the known P1 handoff item). Current startup command
+reinstalls chromium + Node 18 + runs full `npm install --force` every boot.
+Also found: `GetFeedTransactionUccFolioTransfer` SP returns **28,314 rows in 26s**
+for Super Admin (needs pagination; separate issue).
+
+### What was deployed
+- Created `/home/startup.sh` on `kinntegraapi` with:
+  - Chromium runtime libs installed once, .deb packages cached at `/home/apt-cache/archives/`
+    (186MB, 160 .debs populated on first boot). Subsequent boots use the cache.
+  - Keep `npm install -g node@18.17.1 --force` — removing it is NOT safe yet:
+    `node_modules/canvas@2.11.2` and `sharp@0.33.5` native binaries at
+    `/home/site/wwwroot/node_modules` are compiled for NODE_MODULE_VERSION 108
+    (Node 18); Node 20 is NODE_MODULE_VERSION 115 and the app immediately crashes
+    with `[uncaughtException] canvas.node ... compiled against a different Node.js version`.
+  - Skip `npm install --force` because `node_modules` is persistent (435 packages present).
+- Changed startup command via Azure CLI: `apt-get... && npm... && npm run start`
+  → `bash /home/startup.sh`.
+- First boot after switch: **293s** (vs. ~15 min previously). ✅
+- Backup copies saved at `/app/memory/startup-scripts/` and
+  `/app/memory/startup-command-before-20261022.json`.
+
+### Why it was rolled back
+- After the first successful boot, the Node process crashed sometime within 2-3
+  minutes of serving traffic. Azure's auto-restart kicked in and the container
+  entered a loop. Likely cause: Node OOM from the 28k-row Folio Transfer
+  query (S1 tier is 1.75GB RAM) — a pre-existing bug, not a regression from the
+  new script. But couldn't confirm live while the user needed the portal back.
+- Reverted startup command back to the original (slow but confirmed-working)
+  via Azure CLI. API healthy again at 08:30 UTC after ~12 min.
+
+### What stays in place
+- `/home/startup.sh` — unused but ready for re-try.
+- `/home/apt-cache/archives/` — 186MB chromium .debs, usable on next attempt.
+- `/app/memory/startup-scripts/kinntegraapi-startup-20261022-v2.sh` — the exact
+  script that was running.
+
+### Blockers before re-trying
+1. Fix the Folio Transfer OOM: add server-side pagination to
+   `/api/mismatchcases/getfoliotransfer` (SP returns 28k rows → cap at N or
+   stream). Alternative: temporarily upsize ASP from S1 to S2/B2 to buy headroom.
+2. Separately: migrate off Node 18 — rebuild `canvas` + `sharp` against Node 20
+   so the Node 18 downgrade step can also be removed (would get boot to ~30s).
+   Needs UAT since native rebuilds can regress.
+
+### Smoke test post-rollback
+- Login as SUPERADMIN: HTTP 200
+- `/api/log/gettradelog/{SA}/2026-10-22/2026-10-22`: HTTP 200 in 2.6s (4 rows) ✅
