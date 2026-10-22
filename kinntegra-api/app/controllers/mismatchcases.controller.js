@@ -733,13 +733,27 @@ exports.GetFeedTransactionUccFolioTransfer = async (req, res) => {
 
         const rawRows = readResult.recordset || [];
         const totalCount = rawRows.length > 0 ? (rawRows[0].TotalCount || 0) : 0;
+        if (rawRows.length > 0) {
+            const fl = rawRows[0].FolioLists;
+            console.log(`[GetFeedTransactionUccFolioTransfer] FolioLists type=${typeof fl} isArr=${Array.isArray(fl)} len=${(fl && fl.length) || 0} preview=${JSON.stringify(fl).slice(0,200)}`);
+        }
 
         // Each row is already one unique (dedup) folio; wrap it as a single-element
         // FolioLists array so the existing frontend contract (row.FolioLists.length)
         // keeps working without having to re-ship it today.
         const data = rawRows.map(item => {
             const Id = cryptoEngine.ParamEncrypt(item.Id, true);
-            const FolioLists = [{ FolioNumber: item.FolioNumber, FundDescription: item.FundDescription }];
+            // SP returns FolioLists as a JSON string (FOR JSON PATH). mssql may concatenate
+            // multi-row FOR JSON output; be defensive about string / array / Buffer forms.
+            let FolioLists = [];
+            const raw = item.FolioLists;
+            if (typeof raw === "string" && raw.length > 0) {
+                try { FolioLists = JSON.parse(raw); } catch (_) { FolioLists = []; }
+            } else if (Array.isArray(raw)) {
+                FolioLists = raw;
+            } else if (raw && typeof raw === "object") {
+                FolioLists = [raw];
+            }
             const { TotalCount, ...rest } = item;
             return { ...rest, Id, FolioLists };
         });

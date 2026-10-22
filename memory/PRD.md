@@ -1587,3 +1587,36 @@ haven't isolated. Startup script change is deferred until the crash cause
 is identified in logs (likely needs deeper diagnostics — maybe BSE webhook
 or another SP that still returns too much data). `/home/startup.sh` and
 `/home/apt-cache/` are still in place for a future retry.
+
+## 2026-10-22 — Folio Transfer dedup fix (LIVE)
+User report: "same folio showing twice outside and in the transfer modal."
+
+### Cause
+First pagination pass (v1) grouped by `Ucc + ProductFolio + PANs + Nominees` —
+which produced one row per folio, not per holder. The UI expected one row per
+unique holder family with a dropdown of all their folios inside, so when a
+family held multiple folios the list looked like duplicates and the Transfer
+modal showed the same name twice.
+
+### Fix
+- **SP v2 `GetFeedTransactionUccFolioTransfer`** (ALTER'd on live Azure SQL):
+  now groups by the holder tuple (`SubBrokerCode, FirstHolderName,
+  SecondHolderName, ThirdHolderName, GuardianName, FirstHolderPan,
+  SecondHolderPan, ThirdHolderPan, GuardianPan`) and aggregates matching
+  `(FolioNumber, FundDescription)` rows into a `FolioLists` JSON column via
+  `FOR JSON PATH`. Backup:
+  `/app/memory/sql-backups/GetFeedTransactionUccFolioTransfer_paginated_v2_20261022.sql`.
+- **Controller `GetFeedTransactionUccFolioTransfer`**: defensive parsing of
+  `item.FolioLists` — the mssql Node driver returned it as a parsed JS array
+  for some rows and a JSON string for others. Now handles both:
+  `typeof raw === 'string'` → JSON.parse, `Array.isArray` → use as-is,
+  single object → wrap.
+- Also added a one-line structured log of the first-row shape per request
+  for future diagnosis.
+- Controller uploaded to Kudu + webapp restarted; API ready in ~3 min this time.
+
+### Verification (live, SA)
+- `/api/mismatchcases/getfoliotransfer?page=1&pageSize=100`:
+  HTTP 200 in 4.4s, 146 KB payload, 100 rows, `TotalCount: 2,300` unique holders
+  (vs 28,314 folio rows previously). 87 of 100 rows carry multiple folios.
+- Search `Kohli`: HTTP 200, 6 unique holders.
