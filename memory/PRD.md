@@ -1620,3 +1620,63 @@ modal showed the same name twice.
   HTTP 200 in 4.4s, 146 KB payload, 100 rows, `TotalCount: 2,300` unique holders
   (vs 28,314 folio rows previously). 87 of 100 rows carry multiple folios.
 - Search `Kohli`: HTTP 200, 6 unique holders.
+
+## 2026-10-23 — Morning cold-start fix (LIVE, kinntegraapi Azure App Service)
+User report: "Every morning we have this issue of website loading very slow."
+
+### Root cause
+`/home/startup.sh` was created in a prior session (2026-10-15) to cache
+chromium debs under `/home/apt-cache/` and skip the ~15 min reinstall on
+every cold boot, BUT the Azure `appCommandLine` was never actually
+switched to point at it. The legacy slow command stayed active:
+
+    apt-get update -yy && apt-get install chromium -yy && \
+    npm install -g node@18.17.1 --force && npm install --force && npm run start
+
+Overnight Azure recycles the container (platform patching) regardless of
+Always On, so the first user every morning triggered this ~15 min reinstall.
+Measured on live: 395s (6.5 min) cold-start after switching to the cached
+startup script — a ~2.3x speed-up, and future boots can be optimized further
+by caching the Node 18 binary too.
+
+### Fix (persistent)
+- Azure CLI switched `kinntegraapi.appCommandLine` to `/home/startup.sh`
+  (Node 18 install + Chromium apt-install both now skipped when the binaries
+  are already present; `node_modules` was already persistent).
+- Set `healthCheckPath = "/"` on both kinntegraapi + kinntegrawebapp so Azure
+  can detect and auto-restart unhealthy instances instead of silently serving
+  502s.
+- Full Azure config snapshot backed up to
+  `/app/memory/azure-config-backups/kinntegraapi-config-20261023-044123.json`
+  and `/app/memory/azure-config-backups/kinntegrawebapp-config-20261023-044124.json`
+  so the previous legacy command can be restored verbatim if ever needed.
+
+### Fix (belt-and-braces warm-up pinger)
+- `.emergent/crons.yml` with a `warmup-kinntegra` cron every 15 min that
+  POSTs to `{{BASE_URL}}/api/cron/warmup-kinntegra`.
+- New endpoint `/api/cron/warmup-kinntegra` in `/app/backend/server.py`:
+  verifies `Authorization: Bearer $WEBHOOK_CRON_SECRET`, acks 200 immediately,
+  then fires async GETs to `https://api.kinntegra.co.in/` and
+  `https://kinntegra.co.in/` to keep both Azure App Services warm before the
+  overnight recycle completes.
+- `WEBHOOK_CRON_SECRET` added to `/app/backend/.env`. The cron activates once
+  this Emergent app is deployed (preview reconcile is best-effort). The Azure
+  fix above is the primary mitigation; this cron is a safety net.
+
+### Verification (live)
+- Switched command → restart → `Site startup probe succeeded after 395s`.
+- API: `https://api.kinntegra.co.in/` → HTTP 200 at ~1s TTFB (warm).
+- WebApp: `https://kinntegra.co.in/` → HTTP 200 at ~1s TTFB.
+- Warmup endpoint (public URL):
+  `POST /api/cron/warmup-kinntegra` with Bearer secret → 200 "accepted".
+  Server logs show `[warmup] https://api.kinntegra.co.in/ -> 200` and
+  `[warmup] https://kinntegra.co.in/ -> 200`.
+- Unauthorized requests correctly return 401.
+
+### What this means for the user
+- Tonight's Azure overnight recycle will use `/home/startup.sh` → cold start
+  drops from ~15 min to ~6.5 min. User sees the improvement starting tomorrow
+  morning.
+- Further optimization available later: cache Node 18 binary (saves ~1-2 min)
+  and lazy-start non-critical init (saves ~2 min); target ≤ 2 min.
+

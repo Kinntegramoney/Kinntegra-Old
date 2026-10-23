@@ -24,6 +24,11 @@ import kinn_crypto as crypto  # noqa: E402
 
 NODE_API = os.environ.get("NODE_API_URL", "http://127.0.0.1:8080")
 TOKEN_KEY = os.environ["TOKEN_KEY"]
+WEBHOOK_CRON_SECRET = os.environ.get("WEBHOOK_CRON_SECRET", "")
+WARMUP_URLS = [
+    "https://api.kinntegra.co.in/",
+    "https://kinntegra.co.in/",
+]
 
 app = FastAPI(title="Kinntegra API")
 
@@ -267,6 +272,37 @@ def v2_tradelog_status(x_access_token: str | None = Header(default=None)):
 @app.get("/api/v2/health")
 def v2_health():
     return {"status": "ok"}
+
+
+# --------------------------------------------------------------------------- #
+# Cron warm-up: hits the live Azure App Service(s) so any overnight recycle
+# finishes warming before the first user arrives. Scheduled via
+# .emergent/crons.yml.
+# --------------------------------------------------------------------------- #
+import hmac  # noqa: E402
+import asyncio  # noqa: E402
+
+
+async def _ping_warmup_targets():
+    """Fire-and-forget GETs against each production endpoint."""
+    async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0)) as c:
+        for url in WARMUP_URLS:
+            try:
+                r = await c.get(url)
+                print(f"[warmup] {url} -> {r.status_code}")
+            except Exception as e:
+                print(f"[warmup] {url} -> error {e}")
+
+
+@app.post("/api/cron/warmup-kinntegra")
+async def cron_warmup(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    auth = request.headers.get("authorization", "")
+    expected = f"Bearer {WEBHOOK_CRON_SECRET}"
+    if not WEBHOOK_CRON_SECRET or not hmac.compare_digest(auth, expected):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    asyncio.create_task(_ping_warmup_targets())
+    return {"status": "accepted"}
 
 
 # --------------------------------------------------------------------------- #

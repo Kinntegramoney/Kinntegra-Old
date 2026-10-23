@@ -1,0 +1,8 @@
+crons:
+  - name: warmup-kinntegra
+    description: "Pings https://api.kinntegra.co.in and https://kinntegra.co.in every 15 min to keep Azure App Service containers warm and avoid the morning cold-start"
+    cron: "*/15 * * * *"
+    endpoint: "{{BASE_URL}}/api/cron/warmup-kinntegra"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
