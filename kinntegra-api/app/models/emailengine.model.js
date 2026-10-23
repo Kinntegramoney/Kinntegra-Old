@@ -651,3 +651,42 @@ EmailEngine.SendBSEPasswordChangedEmail = (emailTo, newPassword) => {
     });
 };
 
+/**
+ * SendSchedulerFailureAlert
+ * Sent when a scheduled feed job (e.g. Karvy 307 / 311) fails after all retries.
+ * Keeps the body plain-text so it's resilient when the template dir isn't available.
+ */
+EmailEngine.SendSchedulerFailureAlert = (emailTo, processName, attemptCount, errorText, lastRunAt) => {
+    const safeErr = String(errorText || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const htmlBody = `
+      <div style="font-family:Arial,sans-serif;max-width:620px">
+        <h2 style="color:#b91c1c;margin:0 0 8px">⚠️ Kinntegra scheduler alert</h2>
+        <p><strong>${processName}</strong> failed after <strong>${attemptCount}</strong> attempt(s).</p>
+        <table cellpadding="4" style="font-size:14px;border-collapse:collapse">
+          <tr><td><strong>Process</strong></td><td>${processName}</td></tr>
+          <tr><td><strong>Attempts</strong></td><td>${attemptCount}</td></tr>
+          <tr><td><strong>Last run (IST)</strong></td><td>${lastRunAt}</td></tr>
+        </table>
+        <p><strong>Error:</strong></p>
+        <pre style="background:#f5f5f5;padding:12px;border-radius:4px;white-space:pre-wrap;font-size:12px">${safeErr}</pre>
+        <p style="font-size:12px;color:#666">Manually re-trigger via <code>POST /api/appscheduler/${processName.toLowerCase().replace('process','')}</code> once the source (Karvy / CAMS / BSE) is reachable again.</p>
+      </div>`;
+
+    const mailData = {
+        from: emailConfig.USER,
+        to: emailTo,
+        subject: `[Kinntegra] Scheduler failure: ${processName} (${attemptCount} attempts)`,
+        html: htmlBody,
+    };
+
+    transporter.sendMail(mailData, (err, result) => {
+        if (err) {
+            console.log('SendSchedulerFailureAlert failed:', err);
+            return err;
+        }
+        console.log('SendSchedulerFailureAlert sent:', result && result.messageId);
+        return { Message: 'Mail sent', MessageId: result.messageId };
+    });
+};
+
+

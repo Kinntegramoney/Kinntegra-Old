@@ -428,35 +428,16 @@ exports.ProcessCamsWbr9 = async (req, res) => {
 };
 
 exports.ProcessKarvy311 = async (req, res) => {
-    try {
-        var result = await feedController.ProcessKarvy311(req, res);
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessKarvy311',
-            ProcessMessage: 'Schedule run successfully: ProcessKarvy311',
-            ErrorDescription: ''
+    // Ack 202 immediately so Azure Front Door (240s cap) doesn't abort the
+    // retrying job. Detach the retry work with setImmediate so the handler
+    // returns and the proxy flushes the response to the client right away.
+    try { if (!res.headersSent) res.status(202).send({ Status: true, Message: 'Accepted — ProcessKarvy311 running with retry', Data: null }); } catch (_) {}
+    setImmediate(async () => {
+        const result = await runFeedWithRetry('ProcessKarvy311', feedController.ProcessKarvy311, req, res);
+        if (!result.ok) {
+            console.log(`Error while running schedule: ProcessKarvy311 (after ${result.attempts} attempts): ${result.error}`);
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessKarvy311", Data: null });
-    }
-    catch (err) {
-        console.log(err);
-        console.log('Error while running schedule: ProcessKarvy311');
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessKarvy311',
-            ProcessMessage: 'Error while running schedule: ProcessKarvy311',
-            ErrorDescription: err
-        }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: ProcessKarvy311');
-    }
+    });
 };
 
 exports.ProcessAmfiNav = async (req, res) => {
@@ -597,35 +578,16 @@ exports.ProcessChildOrderDetails = async (req, res) => {
 };
 
 exports.ProcessKarvy307 = async (req, res) => {
-    try {
-        var result = await feedController.ProcessKarvy307(req, res);
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessKarvy307',
-            ProcessMessage: 'Schedule run successfully: ProcessKarvy307',
-            ErrorDescription: ''
+    // Ack 202 immediately so Azure Front Door (240s cap) doesn't abort the
+    // retrying job. Detach the retry work with setImmediate so the handler
+    // returns and the proxy flushes the response to the client right away.
+    try { if (!res.headersSent) res.status(202).send({ Status: true, Message: 'Accepted — ProcessKarvy307 running with retry', Data: null }); } catch (_) {}
+    setImmediate(async () => {
+        const result = await runFeedWithRetry('ProcessKarvy307', feedController.ProcessKarvy307, req, res);
+        if (!result.ok) {
+            console.log(`Error while running schedule: ProcessKarvy307 (after ${result.attempts} attempts): ${result.error}`);
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessKarvy307", Data: null });
-    }
-    catch (err) {
-        console.log(err);
-        console.log('Error while running schedule: ProcessKarvy307');
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessKarvy307',
-            ProcessMessage: 'Error while running schedule: ProcessKarvy307',
-            ErrorDescription: err
-        }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: ProcessKarvy307');
-    }
+    });
 };
 
 exports.ProcessCamsWbr2 = async (req, res) => {
@@ -1142,6 +1104,77 @@ async function saveAppSchedulerLog(record) {
         throw new Error('Error while saving app scheduler log...');
     }
 };
+
+/**
+ * runFeedWithRetry — wraps a feed job with up to `attempts` retries using
+ * exponential backoff. Logs every intermediate failure to AppSchedulerLog
+ * (as a soft retry note) and emails info@kinntegra.co.in only when all
+ * attempts have been exhausted. Returns {ok, attempts, error} and does NOT
+ * rethrow — the caller decides the HTTP response.
+ *
+ * Added 2026-10-23 to self-heal transient Karvy/CAMS source network drops
+ * (ECONNRESET / "socket disconnected before TLS" / "Unexpected close").
+ */
+async function runFeedWithRetry(processName, feedFn, req, res, options) {
+    options = options || {};
+    const attempts = options.attempts || 3;
+    const backoffMs = options.backoffMs || [30000, 60000, 120000]; // 30s, 60s, 120s
+    const alertTo = options.alertTo || 'info@kinntegra.co.in';
+    const istNow = () => luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd');
+
+    let lastError = null;
+
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+        try {
+            console.log(`[${processName}] attempt ${attempt}/${attempts} at ${new Date().toISOString()}`);
+            await feedFn(req, res);
+            await saveAppSchedulerLog({
+                ProcessDate: istNow(),
+                ProcessName: processName,
+                ProcessMessage: attempt === 1
+                    ? `Schedule run successfully: ${processName}`
+                    : `Schedule run successfully: ${processName} (recovered on attempt ${attempt}/${attempts})`,
+                ErrorDescription: ''
+            });
+            return { ok: true, attempts: attempt };
+        }
+        catch (err) {
+            lastError = err;
+            const errText = (err && err.message) ? err.message : String(err);
+            console.log(`[${processName}] attempt ${attempt}/${attempts} failed: ${errText}`);
+
+            try {
+                await saveAppSchedulerLog({
+                    ProcessDate: istNow(),
+                    ProcessName: processName,
+                    ProcessMessage: `Retry ${attempt}/${attempts} failed: ${processName}`,
+                    ErrorDescription: errText
+                });
+            } catch (logErr) {
+                console.log(`[${processName}] saveAppSchedulerLog on retry ${attempt} failed:`, logErr);
+            }
+
+            if (attempt < attempts) {
+                const delay = backoffMs[Math.min(attempt - 1, backoffMs.length - 1)];
+                console.log(`[${processName}] backing off ${delay}ms before next attempt`);
+                await new Promise(r => setTimeout(r, delay));
+            }
+        }
+    }
+
+    const errText = (lastError && lastError.message) ? lastError.message : String(lastError);
+    try {
+        emailEngine.SendSchedulerFailureAlert(
+            alertTo, processName, attempts, errText,
+            luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm:ss')
+        );
+    } catch (alertErr) {
+        console.log(`[${processName}] alert email failed:`, alertErr);
+    }
+    return { ok: false, attempts, error: errText };
+}
+
+
 
 exports.TestFunction = async (req, res) => {
     var transactionNature = 'Systematic 13/50';

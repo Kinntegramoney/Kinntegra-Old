@@ -1680,3 +1680,52 @@ by caching the Node 18 binary too.
 - Further optimization available later: cache Node 18 binary (saves ~1-2 min)
   and lazy-start non-critical init (saves ~2 min); target ≤ 2 min.
 
+
+## 2026-10-23 (later) — Karvy 307/311 self-healing retry + failure alert (LIVE)
+User reported Karvy/CAMS feeds not running. Investigation showed CAMS was fine
+but Karvy 307 + 311 had failed 2 days in a row with transient Karvy-side
+network drops: "Unexpected close", "Client network socket disconnected before
+secure TLS", "ECONNRESET".
+
+### Immediate action — manually re-ran both feeds
+- Triggered `POST /api/appscheduler/karvy311` and `/karvy307` from this agent.
+- Despite Azure Front Door 240s cap cutting the HTTP response, the Node job
+  kept running in the background and both succeeded. `AppSchedulerLog` ids
+  11248 (Karvy307) + 11249 (Karvy311) + follow-ups 11250/51/52.
+- Row counts today: FeedKarvy307=631, FeedKarvy311=448 (fully ingested).
+
+### Permanent fix — retry wrapper + alert email
+- **`runFeedWithRetry(processName, feedFn, req, res, options)`** added to
+  `/app/kinntegra-api/app/controllers/appscheduler.controller.js`.
+  - 3 attempts, exponential backoff 30s → 60s → 120s.
+  - Each retry writes a "Retry N/M failed: <process>" row to `AppSchedulerLog`.
+  - Final success writes "Schedule run successfully … (recovered on attempt N)".
+  - Final failure fires `EmailEngine.SendSchedulerFailureAlert`.
+- **`EmailEngine.SendSchedulerFailureAlert(emailTo, process, attempts, err, ts)`**
+  added to `/app/kinntegra-api/app/models/emailengine.model.js` — sends
+  html-formatted alert via existing Gmail SMTP (`donotreply@kinntegra.co.in`)
+  to `info@kinntegra.co.in`, with the exact error, retry count, IST timestamp,
+  and the manual re-trigger endpoint path.
+- `ProcessKarvy311` and `ProcessKarvy307` handlers in appscheduler.controller.js
+  rewritten to:
+  1. Send `HTTP 202 Accepted` immediately with a short body (so Azure Front
+     Door's 240s hard cap can't abort the long-running feed job).
+  2. Detach the retry work with `setImmediate` so the handler returns and the
+     proxy flushes the 202 response to the caller right away.
+
+### Deployment
+- Both files uploaded via Kudu `PUT /api/vfs/...` (status 204 both).
+- Backups kept at `/app/memory/kudu-backups/20261023/{appscheduler.controller,emailengine.model}.js.bak`.
+- `kinntegraapi` restarted — Site startup probe succeeded after 405s
+  (cold-start fix from earlier today is holding).
+
+### Verification (live)
+- `POST /api/appscheduler/karvy311` → `HTTP 202` in **0.94s** with body
+  `{"Status":true,"Message":"Accepted — ProcessKarvy311 running with retry","Data":null}`.
+- Same shape for `/karvy307`.
+- AppSchedulerLog shows the matching "Schedule run successfully" success rows
+  within ~15 minutes of each manual trigger.
+- Scheduled nightly runs (02:01 and 02:41 IST = 20:31 / 21:11 UTC) will now
+  auto-recover on transient Karvy-side drops instead of silently losing a day
+  of RTA data.
+
