@@ -1729,3 +1729,55 @@ secure TLS", "ECONNRESET".
   auto-recover on transient Karvy-side drops instead of silently losing a day
   of RTA data.
 
+
+## 2026-10-23 (continued) — Fix 09-11 AM slowness: drop morning feed runs
+User reported "loading issue persists till 11 AM — that should not happen"
+even after the cold-start fix.
+
+### Root cause (deeper than cold-start)
+Six Azure Logic Apps were firing heavy feed jobs stacked between 07:00 and
+09:30 IST — exactly during business hours:
+- 07:00 ProcessInvestorMasterFeedCams  → /camswbr9
+- 07:00 ProcessAmfiIndiaNav             → /amfiindianav
+- 07:30 ProcessInvestorMasterFeedKarvy  → /karvy311
+- 08:00 ProcessKarvy307
+- 08:30 ProcessCamsWbr2
+- 09:00 ProcessKarvy203
+Each one holds the single-threaded Node event loop busy for 5-15 min with
+IMAP reads + zip downloads + SQL bulk inserts. Users logging in during this
+window compete for CPU and SQL connections, which is what the user was
+describing. Cold-start fixes do nothing for this.
+
+Each of these jobs ALREADY had a duplicate overnight run (01:00-04:00 IST),
+so the morning run was just a safety net for when the overnight one failed.
+With the retry wrapper deployed earlier today, the overnight run self-heals,
+making the morning run entirely redundant.
+
+### Fix (Azure CLI, 10-min change, zero code)
+PATCHed each Logic App's trigger via `az rest PUT` to drop the business-hour
+entry from `recurrence.schedule.hours`:
+
+| Logic App | Old hours (IST) | New hours (IST) |
+|---|---|---|
+| ProcessInvestorMasterFeedCams  | [1, 7]  | [1] |
+| ProcessInvestorMasterFeedKarvy | [2, 7]  | [2] |
+| ProcessCamsWbr2                 | [3, 8]  | [3] |
+| ProcessKarvy307                 | [3, 8]  | [3] |
+| ProcessKarvy203                 | [4, 9]  | [4] |
+| ProcessAmfiIndiaNav             | [7,12,22] | [12, 22] |
+
+All 6 reads back confirmed via GET.
+
+### Rollback
+Full workflow JSONs backed up to
+`/app/memory/logicapp-backups/20261023/<LogicAppName>.json`. To rollback a
+single one: `az rest PUT ...` with that file as the body.
+
+### Expected impact
+- 09:00-11:00 AM IST business-hours window should now be clean (no feed jobs
+  stealing the Node event loop).
+- Users should only ever hit the 6.5-min cold start, and only on the very
+  first request after an Azure platform recycle (not every morning anymore).
+- RTA data freshness unchanged: still updated every day by 04:30 IST before
+  anyone logs in.
+
