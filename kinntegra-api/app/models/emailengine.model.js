@@ -690,3 +690,75 @@ EmailEngine.SendSchedulerFailureAlert = (emailTo, processName, attemptCount, err
 };
 
 
+
+/**
+ * SendFeedHealthDigest
+ * Daily 09:00 IST operational digest of every feed job's status from the
+ * last 24h, in a scannable red/green/yellow grid.
+ */
+EmailEngine.SendFeedHealthDigest = (emailTo, digest) => {
+    const esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const fmt = (d) => {
+        if (!d) return '—';
+        try {
+            // d is a JS Date (serialized by mssql driver) or ISO string
+            const dt = typeof d === 'string' ? new Date(d) : d;
+            return dt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+        } catch { return '—'; }
+    };
+
+    const statusCell = (s) => {
+        if (s === 'OK') return '<span style="color:#15803d;font-weight:600">✓ OK</span>';
+        if (s === 'STALE') return '<span style="color:#b45309;font-weight:600">⚠ Stale</span>';
+        return '<span style="color:#b91c1c;font-weight:600">✗ Missing</span>';
+    };
+
+    const bodyRows = (digest.rows || []).map(r => `
+        <tr>
+          <td style="padding:8px 10px;border-bottom:1px solid #eee">${esc(r.label)}</td>
+          <td style="padding:8px 10px;border-bottom:1px solid #eee">${statusCell(r.status)}</td>
+          <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:12px;color:#555">${fmt(r.lastSuccess)}</td>
+          <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:12px;color:${r.lastError ? '#991b1b' : '#555'}">${esc((r.lastError || '').toString().slice(0,120))}</td>
+        </tr>`).join('');
+
+    const okColor = digest.okCount === digest.totalCount ? '#15803d' : (digest.okCount >= digest.totalCount - 1 ? '#b45309' : '#b91c1c');
+
+    const html = `
+      <div style="font-family:Arial,sans-serif;max-width:720px;color:#111">
+        <h2 style="margin:0 0 4px">Kinntegra feed health digest</h2>
+        <p style="margin:0 0 16px;color:#555;font-size:13px">
+          Generated at <strong>${esc(digest.generatedAt)}</strong> &middot;
+          <span style="color:${okColor};font-weight:600">${digest.okCount}/${digest.totalCount} feeds OK today</span>
+        </p>
+        <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:14px">
+          <thead>
+            <tr style="background:#f3f4f6;text-align:left">
+              <th style="padding:8px 10px;border-bottom:2px solid #d1d5db">Feed</th>
+              <th style="padding:8px 10px;border-bottom:2px solid #d1d5db">Status</th>
+              <th style="padding:8px 10px;border-bottom:2px solid #d1d5db">Last success (IST)</th>
+              <th style="padding:8px 10px;border-bottom:2px solid #d1d5db">Last error</th>
+            </tr>
+          </thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+        <p style="margin:16px 0 0;font-size:12px;color:#666">
+          OK = successful run after today 00:30 IST.
+          Stale = last success was before today's cycle (still showing yesterday's data).
+          Missing = no success in the last 36 hours.
+        </p>
+      </div>`;
+
+    const mailData = {
+        from: emailConfig.USER,
+        to: emailTo,
+        subject: `[Kinntegra] Feed health digest — ${digest.okCount}/${digest.totalCount} OK`,
+        html,
+    };
+
+    transporter.sendMail(mailData, (err, result) => {
+        if (err) { console.log('SendFeedHealthDigest failed:', err); return err; }
+        console.log('SendFeedHealthDigest sent:', result && result.messageId);
+        return { Message: 'Mail sent', MessageId: result && result.messageId };
+    });
+};
+

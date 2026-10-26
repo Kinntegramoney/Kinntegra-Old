@@ -1834,3 +1834,49 @@ banner will correctly keep flagging "Buy data loading" until it recovers.
 Likely requires wrapping that job's XIRR step with the same `runFeedWithRetry`
 pattern.
 
+
+## 2026-10-23 (also) — FeedTransaction retry + daily feed health digest email
+
+### Fix 1 — ProcessFeedTransaction self-healing retry
+- Wrapped `exports.ProcessFeedTransaction` in appscheduler.controller.js with
+  the same `runFeedWithRetry` + `setImmediate(202)` pattern as Karvy307/311.
+- Root cause: the 9-step merge pipeline (steps 1-9 in feed.controller.js
+  ProcessFeedTransaction) occasionally fails on step 7 with
+  "Error while update feed transaction XIRR data..." — SQL deadlock or
+  transient connection drop. All 9 steps are idempotent on already-processed
+  records, so retrying the full pipeline is safe.
+- 3 attempts, 30s → 60s → 120s backoff. Final failure emails
+  info@kinntegra.co.in via SendSchedulerFailureAlert.
+- Verified live: `POST /api/appscheduler/feedtransaction` → HTTP 202 in 0.95s
+  with body "Accepted — ProcessFeedTransaction running with retry".
+
+### Fix 2 — Daily feed health digest at 09:00 IST
+- New endpoint `POST /api/appscheduler/feedhealthdigest` in
+  appscheduler.controller.js. Queries AppSchedulerLog for the last 36h and
+  classifies each key job as OK / STALE / MISSING against today's 00:30 IST
+  boundary.
+- New method `EmailEngine.SendFeedHealthDigest(emailTo, digest)` renders a
+  compact HTML table (green/amber/red tick per feed, last success IST, last
+  error text) and sends via existing Gmail SMTP to info@kinntegra.co.in.
+- Jobs tracked: CamsWbr9, CamsWbr2, Karvy311, Karvy307, Karvy203,
+  FeedTransaction, AmfiIndiaNav, OrderStatus, ChildOrderDetails, TradeStatus,
+  MandateStatus (11 total).
+- New Logic App `SendFeedHealthDigest` created via `az rest PUT` to fire
+  the endpoint daily at 09:00 IST. Verified: trigger shows hours=[9]
+  timeZone="India Standard Time", action POST to the new endpoint.
+- Verified live: endpoint returned {okCount:5, totalCount:11, rows:[...]}
+  with real status for every job. Email sent (console logged
+  SendFeedHealthDigest sent: <messageId>).
+
+### Deployment
+- Updated files (all deployed via Kudu PUT, status 204):
+  - `/app/kinntegra-api/app/controllers/appscheduler.controller.js`
+    (ProcessFeedTransaction wrapped + new SendFeedHealthDigest handler + new
+    FEED_HEALTH_JOBS table)
+  - `/app/kinntegra-api/app/models/emailengine.model.js`
+    (new SendFeedHealthDigest method)
+  - `/app/kinntegra-api/app/routes/appscheduler.route.js`
+    (new /feedhealthdigest route)
+- Backups: `/app/memory/kudu-backups/20261023/{appscheduler.controller,emailengine.model,appscheduler.route,index}.js.bak*`
+- kinntegraapi restarted. Site startup probe succeeded, API warm at ~1s TTFB.
+
