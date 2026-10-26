@@ -18,23 +18,43 @@ const app = express();
 
 const http = require("http").createServer(app);
 
-var corsOptions = {
-    origin: ["https://kinntegra.co.in", "https://www.kinntegra.co.in", "https://api.kinntegra.co.in", "https://rcomm.kinntegra.co.in"]
-};
+// ---------------------------------------------------------------------------
+// CORS — single source of truth: process.env.CORS_ORIGINS (comma-separated).
+// DO NOT reintroduce commented-out "preset" blocks here. The last time a dev
+// toggled between presets locally and pushed, production login broke silently
+// (preflight returned 204 with no Access-Control-Allow-Origin header; curl
+// couldn't detect it because curl skips preflight).
+//
+// Local .env ships with dev origins (localhost). Azure App Service MUST set
+// CORS_ORIGINS to the production domains under Configuration → App Settings.
+// If NODE_ENV=production and any origin looks like http://localhost, the
+// process refuses to start — fail fast, loud, visible in Kudu log stream.
+// ---------------------------------------------------------------------------
+var corsOrigins = (process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map(function (o) { return o.trim(); })
+    .filter(Boolean);
 
-// var corsOptions = {
-//     origin: ["http://localhost", "http://localhost:4200", "http://103.75.226.185:8081", "http://103.75.226.185:8082",]
-// };
+if (corsOrigins.length === 0) {
+    console.error("[CORS] FATAL: CORS_ORIGINS is empty. Set it in .env or Azure App Settings. Refusing to start.");
+    process.exit(1);
+}
 
-// var corsOptions = {
-//     origin: ["https://kinntegrawebapp.azurewebsites.net", "https://kinntegraapi.azurewebsites.net", "https://kinntegrarcomm.azurewebsites.net"]
-// };
+if (process.env.NODE_ENV === "production") {
+    var badOrigin = corsOrigins.find(function (o) {
+        return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|103\.75\.)/i.test(o);
+    });
+    if (badOrigin) {
+        console.error("[CORS] FATAL: NODE_ENV=production but CORS_ORIGINS contains a dev origin:", badOrigin);
+        console.error("[CORS] Full list received:", corsOrigins.join(", "));
+        console.error("[CORS] Refusing to start — fix CORS_ORIGINS in Azure App Settings and redeploy.");
+        process.exit(1);
+    }
+}
 
-// var corsOptions = {
-//     origin: ["https://kinntegra.co.in", "https://www.kinntegra.co.in", "https://api.kinntegra.co.in", "https://rcomm.kinntegra.co.in"]
-// };
+console.log("[CORS] NODE_ENV=" + (process.env.NODE_ENV || "unset") + " allowed origins: " + corsOrigins.join(", "));
 
-app.use(cors(corsOptions));
+app.use(cors({ origin: corsOrigins }));
 
 app.use(express.json({ limit: '50mb' }));
 
@@ -51,6 +71,26 @@ app.get(
         res.json({ message: "Welcome to Kinntegra!" });
     }
 );
+
+// ---------------------------------------------------------------------------
+// Lightweight CORS health probe. External uptime monitor / Azure Logic App
+// cron can hit this once a day and alert if the expected production origin
+// is missing from the active list. Combined with the fail-fast guard above,
+// this gives us "catch at startup" + "catch while running" coverage.
+//
+// Example alert rule: GET /api/healthcheck/cors must return 200 AND the body
+// must include "https://kinntegra.co.in" in Data.origins. Anything else = page.
+// ---------------------------------------------------------------------------
+app.get("/api/healthcheck/cors", (req, res) => {
+    res.status(200).json({
+        Status: true,
+        Data: {
+            nodeEnv: process.env.NODE_ENV || "unset",
+            origins: corsOrigins,
+            checkedAt: new Date().toISOString(),
+        },
+    });
+});
 
 require("./app/routes/appuser.route")(app);
 require("./app/routes/addresstype.route")(app);
