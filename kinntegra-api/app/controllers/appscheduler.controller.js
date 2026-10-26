@@ -747,35 +747,17 @@ exports.ProcessCamsWbr2A = async (req, res) => {
 };
 
 exports.ProcessFeedTransaction = async (req, res) => {
-    try {
-        var result = await feedController.ProcessFeedTransaction(req, res);
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessFeedTransaction',
-            ProcessMessage: 'Schedule run successfully: ProcessFeedTransaction',
-            ErrorDescription: ''
+    // Same pattern as ProcessKarvy307/311: ack 202 immediately, detach the
+    // retry with setImmediate so Azure Front Door never aborts the long job.
+    // The 9-step merge/XIRR pipeline is idempotent on already-processed
+    // records (each step updates by Id), so a full retry is safe.
+    try { if (!res.headersSent) res.status(202).send({ Status: true, Message: 'Accepted — ProcessFeedTransaction running with retry', Data: null }); } catch (_) {}
+    setImmediate(async () => {
+        const result = await runFeedWithRetry('ProcessFeedTransaction', feedController.ProcessFeedTransaction, req, res);
+        if (!result.ok) {
+            console.log(`Error while running schedule: ProcessFeedTransaction (after ${result.attempts} attempts): ${result.error}`);
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessFeedTransaction", Data: null });
-    }
-    catch (err) {
-        console.log(err);
-        console.log('Error while running schedule: ProcessFeedTransaction');
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessFeedTransaction',
-            ProcessMessage: 'Error while running schedule: ProcessFeedTransaction',
-            ErrorDescription: err
-        }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: ProcessFeedTransaction');
-    }
+    });
 };
 
 exports.ProcessSWPRegistration = async (req, res) => {
@@ -1252,3 +1234,155 @@ async function getNewTransactionNature(transactionNature) {
 
     return newTransactionNature;
 };
+
+
+// ---------------------------------------------------------------------------
+// Feed-health reporting — added 2026-10-26 (second attempt, safer path).
+// Both handlers mount under /api/appscheduler/* in the EXISTING route file.
+// NO new route files, NO index.js change — this is deliberate to avoid the
+// stale-container Cannot-find-module trap we hit earlier.
+// ---------------------------------------------------------------------------
+
+// Which scheduler jobs must have succeeded today before each module is "ready".
+const FEED_MODULE_FEEDS = {
+    sell: {
+        processes: ['ProcessKarvy311', 'ProcessCamsWbr9'],
+        expectedReadyByIst: '09:00',
+    },
+    buy: {
+        processes: ['ProcessKarvy307', 'ProcessCamsWbr2', 'ProcessKarvy203', 'ProcessFeedTransaction'],
+        expectedReadyByIst: '10:30',
+    },
+};
+
+const FEED_HEALTH_JOBS = [
+    ['CAMS folios (InvestorMaster)',   'ProcessCamsWbr9'],
+    ['CAMS transactions (Wbr2)',       'ProcessCamsWbr2'],
+    ['Karvy folios (InvestorMaster)',  'ProcessKarvy311'],
+    ['Karvy transactions (307)',       'ProcessKarvy307'],
+    ['Karvy UCC/Folio map (203)',      'ProcessKarvy203'],
+    ['Transaction merge + XIRR',       'ProcessFeedTransaction'],
+    ['AMFI NAV',                        'ProcessAmfiIndiaNav'],
+    ['BSE Order status',                'ProcessOrderStatus'],
+    ['BSE Child orders',                'ProcessChildOrderDetails'],
+    ['BSE Trade status',                'ProcessTradeStatus'],
+    ['BSE Mandate status',              'ProcessMandateStatus'],
+];
+
+async function _getLatestSuccessMap(processNames) {
+    const pool = await appPool.connect();
+    const request = pool.request();
+    const placeholders = processNames.map((_, i) => `@fh${i}`).join(',');
+    processNames.forEach((n, i) => request.input(`fh${i}`, n));
+    const q = `
+        SELECT ProcessName,
+               MAX(CASE WHEN COALESCE(ErrorDescription,'') = '' AND ProcessMessage LIKE 'Schedule run successfully%' THEN Created END) AS LastSuccess,
+               MAX(Created) AS LastRun,
+               MAX(CASE WHEN COALESCE(ErrorDescription,'') <> '' THEN ErrorDescription END) AS LastError
+        FROM AppSchedulerLog WITH (NOLOCK)
+        WHERE ProcessName IN (${placeholders})
+          AND Created >= DATEADD(hour, -48, GETDATE())
+        GROUP BY ProcessName
+    `;
+    const r = await request.query(q);
+    const map = {};
+    for (const row of r.recordset) map[row.ProcessName] = row;
+    return map;
+}
+
+function _istNow() { return luxon.DateTime.now().setZone('Asia/Kolkata'); }
+function _todayIstBoundary() { return _istNow().startOf('day').plus({ minutes: 30 }); }
+
+function _computeModuleStatus(moduleKey, lastMap) {
+    const def = FEED_MODULE_FEEDS[moduleKey];
+    const boundary = _todayIstBoundary();
+    const pending = [];
+    let oldest = null;
+    for (const p of def.processes) {
+        const row = lastMap[p];
+        const ts = row && row.LastSuccess;
+        if (!ts) { pending.push(p); continue; }
+        const istTs = luxon.DateTime.fromJSDate(ts).setZone('Asia/Kolkata');
+        if (istTs < boundary) pending.push(p);
+        if (!oldest || istTs < oldest) oldest = istTs;
+    }
+    const ready = pending.length === 0;
+    const now = _istNow();
+    const [h, m] = def.expectedReadyByIst.split(':').map(Number);
+    const todayExpected = now.startOf('day').plus({ hours: h, minutes: m });
+    const estimatedReadyBy = ready ? null :
+        (todayExpected > now ? todayExpected.toISO() : now.plus({ minutes: 30 }).toISO());
+    return {
+        ready, usingYesterdayData: !ready, estimatedReadyBy,
+        expectedReadyByIst: def.expectedReadyByIst,
+        lastFeedSuccess: oldest ? oldest.toISO() : null,
+        pendingFeeds: pending,
+    };
+}
+
+/**
+ * GET /api/appscheduler/feedstatus
+ * Powers the Buy/Sell banner on the /transaction page.
+ */
+exports.GetFeedStatus = async (req, res) => {
+    try {
+        const names = [...new Set(Object.values(FEED_MODULE_FEEDS).flatMap(m => m.processes))];
+        const map = await _getLatestSuccessMap(names);
+        res.status(200).send({
+            Status: true, Message: 'OK',
+            Data: {
+                now: _istNow().toISO(),
+                buy:  _computeModuleStatus('buy', map),
+                sell: _computeModuleStatus('sell', map),
+            }
+        });
+    } catch (err) {
+        console.log('GetFeedStatus error:', err);
+        // Fail open so the banner stays hidden rather than falsely blocking users.
+        res.status(200).send({
+            Status: true, Message: 'Degraded',
+            Data: {
+                now: _istNow().toISO(),
+                buy:  { ready: true, usingYesterdayData: false, estimatedReadyBy: null, expectedReadyByIst: '10:30', lastFeedSuccess: null, pendingFeeds: [] },
+                sell: { ready: true, usingYesterdayData: false, estimatedReadyBy: null, expectedReadyByIst: '09:00', lastFeedSuccess: null, pendingFeeds: [] },
+            }
+        });
+    }
+};
+
+/**
+ * POST /api/appscheduler/feedhealthdigest
+ * Fired daily at 09:00 IST by the SendFeedHealthDigest Logic App.
+ * Builds a grid of OK/Stale/Missing per feed and emails info@kinntegra.co.in.
+ */
+exports.SendFeedHealthDigest = async (req, res) => {
+    try {
+        const names = FEED_HEALTH_JOBS.map(([_, n]) => n);
+        const map = await _getLatestSuccessMap(names);
+        const boundary = _todayIstBoundary();
+        const rows = FEED_HEALTH_JOBS.map(([label, name]) => {
+            const r = map[name];
+            if (!r || !r.LastSuccess) {
+                return { label, name, status: 'MISSING', lastSuccess: null, lastError: r ? r.LastError : null };
+            }
+            const istTs = luxon.DateTime.fromJSDate(r.LastSuccess).setZone('Asia/Kolkata');
+            if (istTs < boundary) {
+                return { label, name, status: 'STALE', lastSuccess: r.LastSuccess, lastError: r.LastError };
+            }
+            return { label, name, status: 'OK', lastSuccess: r.LastSuccess, lastError: null };
+        });
+        const okCount = rows.filter(r => r.status === 'OK').length;
+        const digest = {
+            generatedAt: _istNow().toFormat('yyyy-MM-dd HH:mm:ss ZZZZ'),
+            okCount, totalCount: rows.length, rows,
+        };
+        try { emailEngine.SendFeedHealthDigest('info@kinntegra.co.in', digest); }
+        catch (e) { console.log('digest email error:', e); }
+
+        res.status(200).send({ Status: true, Message: 'Feed health digest sent', Data: digest });
+    } catch (err) {
+        console.log('SendFeedHealthDigest error:', err);
+        res.status(500).send({ Status: false, Message: 'Failed to send digest', Data: null });
+    }
+};
+

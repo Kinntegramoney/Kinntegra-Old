@@ -23,7 +23,7 @@ export class SystemStatusService {
   constructor(private http: HttpClient) {}
 
   GetFeedStatus(): Observable<{ Status: boolean; Message: string; Data: FeedStatusResponse }> {
-    return this.http.get<any>(environment.BASE_API_URL + '/api/system/feedstatus', {
+    return this.http.get<any>(environment.BASE_API_URL + '/api/appscheduler/feedstatus', {
       headers: new HttpHeaders({ 'Content-Type': 'application/json' })
     });
   }

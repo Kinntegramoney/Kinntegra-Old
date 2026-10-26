@@ -1942,3 +1942,66 @@ expect.
 3. `/api/system/feedstatus` for the Transaction banner — same approach:
    mount under `/api/appscheduler/` to avoid adding a new route registration.
 
+
+## 2026-10-26 (final) — Safe re-apply of FeedTransaction retry + digest + banner
+
+### What was done
+Re-applied the three features that got rolled back during this morning's
+outage, this time following the "safe way" rule: **everything goes into the
+EXISTING `appscheduler.controller.js`, `emailengine.model.js`, and
+`appscheduler.route.js`. ZERO new route files, ZERO `index.js` changes.**
+
+### Changes
+- `app/controllers/appscheduler.controller.js`:
+  - `ProcessFeedTransaction` wrapped with `runFeedWithRetry` + `setImmediate`
+    + HTTP 202 Accepted pattern (same as Karvy307/311).
+  - New export `GetFeedStatus` reads AppSchedulerLog, returns per-module
+    (buy / sell) readiness, fail-open.
+  - New export `SendFeedHealthDigest` builds OK/Stale/Missing grid for 11
+    jobs and emails info@kinntegra.co.in.
+  - Added two module-scope constants `FEED_MODULE_FEEDS`, `FEED_HEALTH_JOBS`
+    plus three local helpers `_getLatestSuccessMap`, `_istNow`,
+    `_todayIstBoundary`, `_computeModuleStatus`.
+- `app/routes/appscheduler.route.js`:
+  - `router.get("/feedstatus", appScheduler.GetFeedStatus)`
+  - `router.post("/feedhealthdigest", appScheduler.SendFeedHealthDigest)`
+- `app/models/emailengine.model.js`:
+  - Re-added `EmailEngine.SendFeedHealthDigest(emailTo, digest)` for the
+    HTML digest email.
+- `src/app/services/system-status.service.ts` (webapp):
+  - URL changed from `/api/system/feedstatus` → `/api/appscheduler/feedstatus`.
+
+### Deployment
+- 3 backend files pushed via Kudu `PUT /api/vfs/...`, SHA256 match verified.
+- `index.js` NOT touched.
+- Pre-upload backup saved to `/app/memory/kudu-backups/20261026/`.
+- kinntegraapi: `stop → wait 10s → start` (clean restart). Container needed
+  2 attempts and ~8 minutes total due to warmup probe timing.
+- Frontend: `ng build --configuration=production` → ZIP → `az webapp deploy`
+  to kinntegrawebapp. Live `main-4DEDDGM7.js` SHA matches local, and the
+  bundle contains `/api/appscheduler/feedstatus` (new URL).
+
+### Live verification
+- `POST /api/appuser/authenticateuser` SUPERADMIN/Password@123 → HTTP 200,
+  JWT returned. Login works.
+- `POST /api/appscheduler/feedtransaction` → **HTTP 202** 1.0s "Accepted —
+  ProcessFeedTransaction running with retry".
+- `POST /api/appscheduler/karvy307` → HTTP 202, same message pattern.
+- `POST /api/appscheduler/feedhealthdigest` → HTTP 200, grid returned
+  (okCount=6/11), email sent via Gmail SMTP.
+- `GET /api/appscheduler/feedstatus` → HTTP 200 with real-time
+  `{buy, sell}` status. Buy correctly flagging ProcessFeedTransaction
+  pending (last success 2026-10-24), Sell correctly reporting ready.
+
+### Logic App status
+`SendFeedHealthDigest` Logic App still exists, still fires at 09:00 IST
+daily, now pointing to a live endpoint (was previously 404 since this
+morning's rollback). State: Enabled. No orphan — kept as-is per plan.
+
+### Rollback blueprint (if this one breaks again)
+1. Restore the 3 files from `/app/memory/kudu-backups/20261026/*.bak`
+   via Kudu PUT (do NOT delete anything).
+2. Restart kinntegraapi.
+3. Expected cold-start ~6.5 min; be patient and do not restart twice
+   quickly (that's what caused this morning's thrashing).
+

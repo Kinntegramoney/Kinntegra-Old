@@ -30,6 +30,10 @@ module.exports = app => {
     router.post("/changebsepassword", appScheduler.ProcessChangeBSEPassword);
     router.post("/pulselabsbenchmarkdata", appScheduler.ProcessPulseLabsBenchmarkData);
 
+    // Feed-health reporting (re-added 2026-10-26 under existing route prefix).
+    router.get("/feedstatus", appScheduler.GetFeedStatus);
+    router.post("/feedhealthdigest", appScheduler.SendFeedHealthDigest);
+
 
     router.get("/test", appScheduler.TestFunction);
 
