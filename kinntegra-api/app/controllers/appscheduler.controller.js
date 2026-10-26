@@ -747,19 +747,35 @@ exports.ProcessCamsWbr2A = async (req, res) => {
 };
 
 exports.ProcessFeedTransaction = async (req, res) => {
-    // Same pattern as ProcessKarvy307/311: ack 202 immediately, detach retry
-    // work with setImmediate so Azure Front Door never aborts the long job.
-    // ProcessFeedTransaction is a 9-step merge/XIRR pipeline that fails every
-    // 2-3 days on "Error while update feed transaction XIRR data..." (SQL
-    // deadlock or transient connection drop). All 9 steps are idempotent on
-    // already-processed records, so a full retry is safe.
-    try { if (!res.headersSent) res.status(202).send({ Status: true, Message: 'Accepted — ProcessFeedTransaction running with retry', Data: null }); } catch (_) {}
-    setImmediate(async () => {
-        const result = await runFeedWithRetry('ProcessFeedTransaction', feedController.ProcessFeedTransaction, req, res);
-        if (!result.ok) {
-            console.log(`Error while running schedule: ProcessFeedTransaction (after ${result.attempts} attempts): ${result.error}`);
+    try {
+        var result = await feedController.ProcessFeedTransaction(req, res);
+
+        var logData = {
+            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+            ProcessName: 'ProcessFeedTransaction',
+            ProcessMessage: 'Schedule run successfully: ProcessFeedTransaction',
+            ErrorDescription: ''
         }
-    });
+
+        await saveAppSchedulerLog(logData);
+
+        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessFeedTransaction", Data: null });
+    }
+    catch (err) {
+        console.log(err);
+        console.log('Error while running schedule: ProcessFeedTransaction');
+
+        var logData = {
+            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+            ProcessName: 'ProcessFeedTransaction',
+            ProcessMessage: 'Error while running schedule: ProcessFeedTransaction',
+            ErrorDescription: err
+        }
+
+        await saveAppSchedulerLog(logData);
+
+        res.status(500).send('Error while running schedule: ProcessFeedTransaction');
+    }
 };
 
 exports.ProcessSWPRegistration = async (req, res) => {
@@ -1157,81 +1173,6 @@ async function runFeedWithRetry(processName, feedFn, req, res, options) {
     }
     return { ok: false, attempts, error: errText };
 }
-
-/**
- * SendFeedHealthDigest — scheduled daily by Logic App at 09:00 IST.
- * Reads AppSchedulerLog for the last 24h, builds a status grid of every
- * key feed job, and emails it to info@kinntegra.co.in.
- */
-const FEED_HEALTH_JOBS = [
-    // name shown in email,          ProcessName in AppSchedulerLog,  expected daily?
-    ['CAMS folios (InvestorMaster)',  'ProcessCamsWbr9',           true],
-    ['CAMS transactions (Wbr2)',      'ProcessCamsWbr2',           true],
-    ['Karvy folios (InvestorMaster)', 'ProcessKarvy311',           true],
-    ['Karvy transactions (307)',      'ProcessKarvy307',           true],
-    ['Karvy UCC/Folio map (203)',     'ProcessKarvy203',           true],
-    ['Transaction merge + XIRR',      'ProcessFeedTransaction',    true],
-    ['AMFI NAV',                       'ProcessAmfiIndiaNav',       true],
-    ['BSE Order status',               'ProcessOrderStatus',        true],
-    ['BSE Child orders',               'ProcessChildOrderDetails',  true],
-    ['BSE Trade status',               'ProcessTradeStatus',        true],
-    ['BSE Mandate status',             'ProcessMandateStatus',      true],
-];
-
-exports.SendFeedHealthDigest = async (req, res) => {
-    try {
-        const pool = await appPool.connect();
-        const request = pool.request();
-        const names = FEED_HEALTH_JOBS.map(([_, n]) => n);
-        const placeholders = names.map((_, i) => `@n${i}`).join(',');
-        names.forEach((n, i) => request.input(`n${i}`, n));
-        const q = `
-            SELECT ProcessName,
-                   MAX(CASE WHEN COALESCE(ErrorDescription,'') = '' AND ProcessMessage LIKE 'Schedule run successfully%' THEN Created END) AS LastSuccess,
-                   MAX(Created) AS LastRun,
-                   MAX(CASE WHEN COALESCE(ErrorDescription,'') <> '' THEN Created END) AS LastFailure,
-                   MAX(CASE WHEN COALESCE(ErrorDescription,'') <> '' THEN ErrorDescription END) AS LastError
-            FROM AppSchedulerLog WITH (NOLOCK)
-            WHERE ProcessName IN (${placeholders})
-              AND Created >= DATEADD(hour, -36, GETDATE())
-            GROUP BY ProcessName
-        `;
-        const result = await request.query(q);
-        const map = {};
-        for (const r of result.recordset) map[r.ProcessName] = r;
-
-        const istBoundary = luxon.DateTime.now().setZone('Asia/Kolkata').startOf('day').plus({ minutes: 30 });
-        const rows = FEED_HEALTH_JOBS.map(([label, name]) => {
-            const r = map[name];
-            if (!r || !r.LastSuccess) {
-                return { label, name, status: 'MISSING', lastSuccess: null, lastRun: r ? r.LastRun : null, lastError: r ? r.LastError : null };
-            }
-            const lastSuccessIst = luxon.DateTime.fromJSDate(r.LastSuccess).setZone('Asia/Kolkata');
-            if (lastSuccessIst < istBoundary) {
-                return { label, name, status: 'STALE', lastSuccess: r.LastSuccess, lastRun: r.LastRun, lastError: r.LastError };
-            }
-            return { label, name, status: 'OK', lastSuccess: r.LastSuccess, lastRun: r.LastRun, lastError: null };
-        });
-
-        const okCount = rows.filter(r => r.status === 'OK').length;
-        const digest = {
-            generatedAt: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm:ss ZZZZ'),
-            okCount, totalCount: rows.length,
-            rows,
-        };
-
-        emailEngine.SendFeedHealthDigest('info@kinntegra.co.in', digest);
-
-        res.status(200).send({ Status: true, Message: 'Feed health digest sent', Data: digest });
-    } catch (err) {
-        console.log('SendFeedHealthDigest error:', err);
-        res.status(500).send({ Status: false, Message: 'Failed to send digest', Data: null });
-    }
-};
-
-
-
-
 
 exports.TestFunction = async (req, res) => {
     var transactionNature = 'Systematic 13/50';

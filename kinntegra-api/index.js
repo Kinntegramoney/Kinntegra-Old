@@ -83,7 +83,6 @@ require("./app/routes/mandatetype.route")(app);
 require("./app/routes/notification.route")(app);
 require("./app/routes/employeefilter.route")(app);
 require("./app/routes/appscheduler.route")(app);
-require("./app/routes/systemstatus.route")(app);
 require("./app/routes/transactiontype.route")(app);
 require("./app/routes/transactionplan.route")(app);
 require("./app/routes/transactionportfoliotype.route")(app);

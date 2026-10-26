@@ -1880,3 +1880,65 @@ pattern.
 - Backups: `/app/memory/kudu-backups/20261023/{appscheduler.controller,emailengine.model,appscheduler.route,index}.js.bak*`
 - kinntegraapi restarted. Site startup probe succeeded, API warm at ~1s TTFB.
 
+
+## 2026-10-26 — Outage postmortem + careful re-apply of Karvy retry only
+User reported "cannot login to kinntegra.co.in" at ~06:00 UTC. API was
+502-ing / timing out intermittently.
+
+### Root cause of outage
+A clumsy sequence of my own earlier operations:
+1. Deployed FeedTransaction retry wrap + SendFeedHealthDigest endpoint
+   (modified `index.js` to `require('./app/routes/systemstatus.route')`).
+2. Rolled back on first sign of trouble by (a) restoring old `index.js` from
+   backup AND (b) DELETING systemstatus route/controller files from live.
+3. A stale container that was still booting with the pre-rollback `index.js`
+   hit `Cannot find module './app/routes/systemstatus.route'` → Node
+   uncaughtException → Node exited with code 0 → Azure interpreted that as
+   fatal and killed the site, retrying for ~15 min until a clean container
+   finally booted with the restored `index.js`.
+
+Takeaway: NEVER delete files between rollbacks. Only restore the previous
+version; stale containers must still be able to require the imports they
+expect.
+
+### Fix (login restored + Karvy retry re-applied cleanly)
+- Reverted ProcessFeedTransaction to its original synchronous handler
+  (no retry wrap for now).
+- Removed `SendFeedHealthDigest` export and the `FEED_HEALTH_JOBS` constant
+  from `appscheduler.controller.js`.
+- Removed `SendFeedHealthDigest` method from `emailengine.model.js`.
+- Removed `/feedhealthdigest` route from `appscheduler.route.js`.
+- Removed `require('./app/routes/systemstatus.route')` from `index.js`.
+- KEPT: `runFeedWithRetry` helper, `SendSchedulerFailureAlert`, and the
+  retry-wrapped `ProcessKarvy307` + `ProcessKarvy311` handlers — these ran
+  fine for 3 days before this session.
+- All 4 files uploaded via Kudu PUT. kinntegraapi stop+start.
+- Pre-upload SHA256 checks: deployed matches local byte-for-byte.
+
+### Verification (live)
+- `POST /api/appuser/authenticateuser` with SUPERADMIN/Password@123
+  → HTTP 200, fresh JWT. **User can log in.**
+- API warm: ~1s TTFB consistently.
+- `POST /api/appscheduler/karvy307` → HTTP **202** in 0.96s with body
+  `"Accepted — ProcessKarvy307 running with retry"` (retry wrapper live).
+- `POST /api/appscheduler/feedhealthdigest` → 404 (confirmed removed).
+- `GET /api/system/feedstatus` → 404 (confirmed removed; frontend fails
+  silently and hides the banner, no user-visible breakage).
+
+### Still deployed from earlier this session
+- Startup command → `/home/startup.sh` with Chromium apt cache + persistent
+  node_modules.
+- Health-check path "/" on both API and WebApp.
+- Logic App `SendFeedHealthDigest` still exists in Azure (schedule 09:00 IST,
+  endpoint 404). Its daily call will fail silently. Can be deleted later or
+  left disabled.
+
+### Deferred work (needs careful re-approach)
+1. ProcessFeedTransaction retry wrap — ONE small deploy only, no file
+   deletions, no simultaneous new routes. Deploy during low-traffic window.
+2. Daily feed health digest — re-add once above is stable; keep the new
+   endpoint behind the existing `/api/appscheduler/` prefix (not a new
+   route file) so there's no new index.js dependency.
+3. `/api/system/feedstatus` for the Transaction banner — same approach:
+   mount under `/api/appscheduler/` to avoid adding a new route registration.
+

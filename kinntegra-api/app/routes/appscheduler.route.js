@@ -29,7 +29,6 @@ module.exports = app => {
     router.post("/amfiindianav", appScheduler.ProcessAmfiIndiaNav);
     router.post("/changebsepassword", appScheduler.ProcessChangeBSEPassword);
     router.post("/pulselabsbenchmarkdata", appScheduler.ProcessPulseLabsBenchmarkData);
-    router.post("/feedhealthdigest", appScheduler.SendFeedHealthDigest);
 
 
     router.get("/test", appScheduler.TestFunction);
