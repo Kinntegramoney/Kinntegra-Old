@@ -19,8 +19,12 @@ const app = express();
 const http = require("http").createServer(app);
 
 var corsOptions = {
-    origin: ["http://localhost", "http://localhost:4200", "http://103.75.226.185:8081", "http://103.75.226.185:8082",]
+    origin: ["https://kinntegra.co.in", "https://www.kinntegra.co.in", "https://api.kinntegra.co.in", "https://rcomm.kinntegra.co.in"]
 };
+
+// var corsOptions = {
+//     origin: ["http://localhost", "http://localhost:4200", "http://103.75.226.185:8081", "http://103.75.226.185:8082",]
+// };
 
 // var corsOptions = {
 //     origin: ["https://kinntegrawebapp.azurewebsites.net", "https://kinntegraapi.azurewebsites.net", "https://kinntegrarcomm.azurewebsites.net"]

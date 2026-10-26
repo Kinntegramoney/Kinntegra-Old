@@ -2005,3 +2005,61 @@ morning's rollback). State: Enabled. No orphan — kept as-is per plan.
 3. Expected cold-start ~6.5 min; be patient and do not restart twice
    quickly (that's what caused this morning's thrashing).
 
+
+## 2026-10-26 (afternoon) — Login outage: CORS misconfigured
+
+### Symptom (from user)
+"Error while processing request" dialog on SIGN IN. Site loads fine, but
+submitting SUPERADMIN/Password@123 immediately fails. Login endpoint was
+healthy via curl, which is why earlier screens showed healthy.
+
+### Root cause
+`index.js` had the production CORS origin list REPLACED with a localhost-only
+one at some point before this session (not from any change in this session —
+verified against the Oct 23 pre-session backup, which had the correct list):
+
+    // Live (broken) — only allowed localhost + an internal office IP
+    var corsOptions = {
+        origin: ["http://localhost", "http://localhost:4200",
+                 "http://103.75.226.185:8081", "http://103.75.226.185:8082"]
+    };
+
+Browser preflight OPTIONS requests therefore returned 204 WITHOUT the
+`access-control-allow-origin` header, so the browser blocked the actual
+POST and the Angular `(err)=>` branch fired the generic
+"Error while processing request" alert. curl ignores CORS, which is why
+every automated test from this agent passed.
+
+### Fix (minimal surgical change)
+Edited `index.js` lines 20-32 to activate the production CORS block and
+comment out the localhost one. No other change. Deployed via Kudu PUT,
+SHA256 match verified. kinntegraapi `stop → wait 15s → start`. Full cold
+start took ~10 minutes (two restart attempts).
+
+    var corsOptions = {
+        origin: ["https://kinntegra.co.in",
+                 "https://www.kinntegra.co.in",
+                 "https://api.kinntegra.co.in",
+                 "https://rcomm.kinntegra.co.in"]
+    };
+
+### Verified live
+- OPTIONS /api/appuser/authenticateuser with Origin: https://kinntegra.co.in
+  → `access-control-allow-origin: https://kinntegra.co.in` is now present.
+- End-to-end browser test (Playwright, 1920x800): typed SUPERADMIN +
+  Password@123 + clicked SIGN IN → POST authenticateuser returned 200 →
+  **PIN entry screen rendered**. Zero JS errors. User now proceeds with PIN
+  123456.
+- Backup of the pre-fix (broken) index.js saved at
+  `/app/memory/kudu-backups/20261026/index.js.bak-pre-cors-fix`.
+- All other handlers deployed this session still working:
+  Karvy 307/311 retry, FeedTransaction retry, SendFeedHealthDigest,
+  GetFeedStatus — none affected by this change.
+
+### Preventive measure to consider
+Add a small startup self-test that logs the active CORS origin list to the
+Node console (e.g. `console.log('CORS origins:', corsOptions.origin)`) so a
+drift like this is visible in the Azure App Service log stream the moment
+the container boots. Also, consider pinning CORS origins via an env var
+(`PROD_CORS_ORIGINS`) so code pushes can never accidentally wipe them.
+
