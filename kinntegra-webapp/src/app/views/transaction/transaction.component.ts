@@ -24,6 +24,7 @@ import date from 'date-and-time';
 import { IndianCurrencyNumberPipe } from '../../indian-currency-number.pipe';
 import { DateTime } from 'luxon';
 import { TradeDetailsModalComponent } from '../../templates/trade-details-modal/trade-details-modal.component';
+import { SystemStatusService, FeedStatusResponse } from '../../services/system-status.service';
 
 @Component({
   selector: 'app-transaction',
@@ -36,7 +37,7 @@ import { TradeDetailsModalComponent } from '../../templates/trade-details-modal/
     provideLottieOptions({
       player: () => import(/* webpackChunkName: 'lottie-web' */ 'lottie-web'),
     }),
-    AnimationLoader, AppStorageService, ClientService, TransactionTypeService, TransactionPlanService, TransactionPortfolioTypeService, TransactionService
+    AnimationLoader, AppStorageService, ClientService, TransactionTypeService, TransactionPlanService, TransactionPortfolioTypeService, TransactionService, SystemStatusService
   ]
 })
 export class TransactionComponent {
@@ -87,6 +88,10 @@ export class TransactionComponent {
   objAllReminderTransactions: any = [];
   selectedProfile: any;
 
+  // Live feed-readiness status shown as a banner on this page only.
+  feedStatus: FeedStatusResponse | null = null;
+  feedStatusLoading = false;
+
   lottieOptions: AnimationOptions = {
     path: 'assets/lottiefiles/transactions.json',
   };
@@ -101,6 +106,7 @@ export class TransactionComponent {
     private transactionPlanService: TransactionPlanService,
     private transactionService: TransactionService,
     private transactionPortFolioTypeService: TransactionPortfolioTypeService,
+    private systemStatusService: SystemStatusService,
   ) { }
 
   ngOnInit() {
@@ -133,6 +139,30 @@ export class TransactionComponent {
     this.getTransactionTypeList();
     this.onRefresh();
     this.showtransactionportfolio = false;
+    this.loadFeedStatus();
+  }
+
+  // Fetches current feed-readiness every time the Transaction page opens.
+  // Fail-silent: if the endpoint errors we simply hide the banner.
+  loadFeedStatus() {
+    this.feedStatusLoading = true;
+    this.systemStatusService.GetFeedStatus().subscribe({
+      next: (r) => {
+        this.feedStatus = r?.Data ?? null;
+        this.feedStatusLoading = false;
+      },
+      error: () => {
+        this.feedStatus = null;
+        this.feedStatusLoading = false;
+      }
+    });
+  }
+
+  // Formats an ISO IST timestamp to "HH:mm" for banner copy.
+  feedEta(iso: string | null): string {
+    if (!iso) return '';
+    try { return DateTime.fromISO(iso).setZone('Asia/Kolkata').toFormat('h:mm a'); }
+    catch { return ''; }
   }
 
   onRefresh() {

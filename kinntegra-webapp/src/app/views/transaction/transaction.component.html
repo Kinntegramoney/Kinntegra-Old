@@ -3,6 +3,33 @@
         <div class="section-header mb-4">
             <app-header-right-template class="section-header"></app-header-right-template>
         </div>
+
+        <!-- Feed-readiness banners: shown only when today's data is still loading. -->
+        <div class="feed-status-banners" *ngIf="feedStatus">
+            <div class="feed-banner feed-banner--buy mb-3"
+                 *ngIf="!feedStatus.buy.ready"
+                 data-testid="feed-banner-buy">
+                <div class="feed-banner__icon" aria-hidden="true">⏳</div>
+                <div class="feed-banner__body">
+                    <strong>Buy data is still loading.</strong>
+                    Today's transaction feeds are expected by
+                    <strong>{{ feedEta(feedStatus.buy.estimatedReadyBy) || feedStatus.buy.expectedReadyByIst + ' IST' }}</strong>.
+                    If you place a Buy transaction now, the system will use yesterday's balances and holdings.
+                </div>
+            </div>
+            <div class="feed-banner feed-banner--sell mb-3"
+                 *ngIf="!feedStatus.sell.ready"
+                 data-testid="feed-banner-sell">
+                <div class="feed-banner__icon" aria-hidden="true">⏳</div>
+                <div class="feed-banner__body">
+                    <strong>Sell data is still loading.</strong>
+                    Today's folio and holdings feeds are expected by
+                    <strong>{{ feedEta(feedStatus.sell.estimatedReadyBy) || feedStatus.sell.expectedReadyByIst + ' IST' }}</strong>.
+                    If you place a Sell transaction now, the system will use yesterday's folio data.
+                </div>
+            </div>
+        </div>
+
         <div class="row">
             <div class="col-xl-7 col-lg-6 col-md-6">
                 <form id="transaction_step1" action="" method="post">

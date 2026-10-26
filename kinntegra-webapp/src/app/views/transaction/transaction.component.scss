@@ -1,6 +1,6 @@
 // .clb-select ::ng-deep .ng-clear-wrapper {
-// 	margin-right: 0px;
-// 	width: 0px;
+//      margin-right: 0px;
+//      width: 0px;
 // }
 .for_str {
     font-size: 1rem !important;
@@ -130,4 +130,36 @@ select[readonly].select2-hidden-accessible+.select2-container .select2-selection
 
 input[readonly] {
     background-color: #f6f6f6 !important;
+
+// --- Feed-readiness banners (shown while CAMS/Karvy feeds are still ingesting
+//     this morning's data). Yellow for Buy, orange for Sell to distinguish.
+.feed-status-banners {
+    margin-top: -0.5rem;
+}
+.feed-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    border-left: 4px solid #d97706;
+    background: #fef3c7;
+    color: #78350f;
+    font-size: 0.9rem;
+    line-height: 1.45;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+
+    &__icon {
+        font-size: 1.25rem;
+        line-height: 1.2;
+        padding-top: 1px;
+    }
+    &__body strong { font-weight: 600; }
+    &--sell {
+        background: #ffedd5;
+        border-left-color: #ea580c;
+        color: #7c2d12;
+    }
+}
+
 }

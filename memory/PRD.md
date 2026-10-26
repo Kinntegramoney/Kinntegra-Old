@@ -1781,3 +1781,56 @@ single one: `az rest PUT ...` with that file as the body.
 - RTA data freshness unchanged: still updated every day by 04:30 IST before
   anyone logs in.
 
+
+## 2026-10-23 (final) — Feed-readiness banner on Transaction page
+User reverted my earlier "drop morning feed runs" fix (correctly — RTAs publish
+in the morning, dropping that run would lose a day of data). Shifted strategy
+to: inform the user WHEN data is still loading, keep auth/account-opening
+unaffected.
+
+### Backend (new)
+- `GET /api/system/feedstatus` → `{ now, buy, sell }` where each module
+  reports: `ready, usingYesterdayData, estimatedReadyBy, expectedReadyByIst,
+  lastFeedSuccess, pendingFeeds[]`.
+- Uses `AppSchedulerLog` (NOLOCK) to find the latest success timestamp per
+  required ProcessName and compares against today's IST morning boundary.
+- Module→feed mapping:
+  - **Sell**: `ProcessKarvy311`, `ProcessCamsWbr9` (InvestorMaster folios)
+    — ready by ~09:00 IST.
+  - **Buy**: `ProcessKarvy307`, `ProcessCamsWbr2`, `ProcessKarvy203`,
+    `ProcessFeedTransaction` — ready by ~10:30 IST.
+- Fail-open: if the lookup errors, both modules reported "ready" so the UI
+  never falsely blocks a user.
+- Files: `/app/kinntegra-api/app/controllers/systemstatus.controller.js`,
+  `/app/kinntegra-api/app/routes/systemstatus.route.js`,
+  `/app/kinntegra-api/index.js` (registered the route).
+
+### Frontend (new)
+- Service `/app/kinntegra-webapp/src/app/services/system-status.service.ts`
+  calls `GET /api/system/feedstatus` on page load.
+- `TransactionComponent` (the New-Transaction entry point used for Buy, Sell,
+  SIP, Switch, STP, etc) renders two conditional banners above the New
+  Transaction card: amber for Buy, orange for Sell. Each banner says the
+  expected IST completion time and warns that proceeding will use yesterday's
+  data. Hides automatically the moment the real feed completes.
+- Login, Account-Opening, Admin pages are untouched.
+
+### Deployment
+- Backend: PUT via Kudu vfs (`systemstatus.controller.js`, `systemstatus.route.js`,
+  `index.js`), kinntegraapi restarted.
+- Frontend: `ng build --configuration=production` → ZIP → `az webapp deploy`
+  to kinntegrawebapp. Live SHA256 of `main-RF5TDXKT.js` matches local build
+  byte-for-byte.
+- Verified live: `curl https://api.kinntegra.co.in/api/system/feedstatus`
+  returns correct JSON (buy.ready=false flagging a stale ProcessFeedTransaction,
+  sell.ready=true since today's InvestorMaster feeds completed).
+
+### Side finding worth user attention
+`ProcessFeedTransaction` (the final XIRR / portfolio-merge job scheduled
+09:30 IST) has NOT completed today — last success was 2026-10-24 15:09 IST.
+It fails with "Error while update feed transaction XIRR data…" on 10-19,
+10-21, 10-22 as well. This is a long-standing but intermittent bug — the
+banner will correctly keep flagging "Buy data loading" until it recovers.
+Likely requires wrapping that job's XIRR step with the same `runFeedWithRetry`
+pattern.
+
