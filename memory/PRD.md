@@ -2063,3 +2063,99 @@ drift like this is visible in the Azure App Service log stream the moment
 the container boots. Also, consider pinning CORS origins via an env var
 (`PROD_CORS_ORIGINS`) so code pushes can never accidentally wipe them.
 
+
+---
+
+## Session: 2026-10-26 (late evening) — Transaction page blank/spinner fixed via live SP recompile
+
+### Reported symptom
+Logged-in Super Admin opened `/transaction`. Header + left sidebar rendered,
+everything below the sidebar stayed blank (looked like a frozen spinner).
+No visible error; Angular never populated the New Transaction form or the
+Transactions list.
+
+### Reproduction (live, logged in)
+1. Loaded fresh creds via Emergent Secrets (`KINNTEGRA_LIVE_EMAIL`,
+   `KINNTEGRA_LIVE_PASSWORD`, `KINNTEGRA_LIVE_OTP_OR_PIN`); the stale
+   `SUPERADMIN / Password@123 / 123456` from the handoff was rejected
+   by live. Updated `/app/memory/test_credentials.md` accordingly.
+2. Playwright signed in via UI → `/leads` loaded fine (proves auth +
+   CORS + session storage work).
+3. `goto /transaction` → body stayed at 45 chars (sidebar only) for
+   46+ s. Console emitted the misleading
+   `blocked by CORS policy: No 'Access-Control-Allow-Origin' header`
+   message on 2 XHRs.
+
+### Root cause (NOT a CORS bug)
+Preflight OPTIONS passed cleanly with the correct
+`access-control-allow-origin` header. The actual GET for
+`GET /api/client/gettransactionprofiles/{AssociateId}` was taking **50–55 s**.
+Azure Front Door's origin-response window is ~30 s, so FD cut the TCP
+stream mid-stream before any headers reached the browser. Chromium
+surfaces this as "no CORS header present" — misleading, but a well-known
+symptom of a cut response. The template
+`transaction.component.html:1 <div class="main" *ngIf="profiles.length > 0">`
+gates the whole page behind `profiles` → page stayed blank.
+
+Breakdown of the 50–55 s per git-blame + SQL plan cache:
+- `GetClientTransactionProfiles` SP execution (SQL side): avg 6.7 s / last 3.8 s.
+- Node TripleDES `ParamEncrypt` loop over 5,364 rows + JSON serialization
+  of the resulting 540 KB payload: ~45 s on the single-vCPU B1 App Service.
+- Controller code is BYTE-FOR-BYTE identical to the Sept 18 baseline
+  (git blame on `app/controllers/client.controller.js` lines 6436-6465,
+  commit `95ac8ff1`). Emergent did NOT regress this endpoint; data growth
+  pushed it past the FD timeout.
+
+### Hot fix applied (no restart, no code change)
+Ran `EXEC sp_recompile 'GetClientTransactionProfiles'` and
+`EXEC sp_recompile 'GetClientAccountList'` directly on live Azure SQL.
+This clears stale per-SP query plans and forces SQL to compile fresh
+plans against current statistics.
+
+### Verification on live
+Five consecutive end-to-end calls after the recompile:
+- Run 1 (cold-ish): 22 s
+- Runs 2–5: 13 / 14 / 14 / 18 s
+Full `/transaction` Playwright load (desktop 1920x900 + mobile 390x844):
+page now renders in ~15–25 s (New Transaction form + Transactions list
+populated with real data — Alpa Alok Modi ₹3,00,000, Ananta Gurudeva Sinai
+Gaitonde ₹60,000, Shridhar Shankar Jagtap ₹15,000; Buy data banner for
+10:30 AM feed shown). Previously the response was cut by FD before any
+rendering could happen.
+
+### Files touched
+- NONE on the running Node app (no file in `kinntegraapi` was changed).
+- NONE on the Angular app (no file in `kinntegra-webapp` was changed).
+- No container restart. No deployment.
+- Reference SP body captured for rollback at
+  `/app/memory/sql-backups/GetClientTransactionProfiles_current.sql`.
+- `/app/memory/test_credentials.md` updated to point at the secrets store
+  (previous stale literal values removed).
+
+### Known residual (NOT fixed tonight)
+Even in the "fast" path, this endpoint is still 13–22 s because the Node
+controller performs 5–7 `ParamEncrypt` TripleDES operations per row across
+5,364 rows and sends 540 KB JSON. On a bad day (SQL warm-up, co-tenant
+noise) it will drift back toward 30 s. The permanent fix is a controller
+patch — same pattern we applied for Trade Log — that either:
+  a) streams/paginates the profile list, or
+  b) adds a short in-process cache keyed by associate_id for ~60 s, or
+  c) drops the `AssociateData` / `AccountData` / `LastModifiedData`
+     string concatenations (and their encrypts) for this endpoint since
+     the Transaction page's dropdown only shows `Name + PANCardNumber`.
+Any of (a)-(c) require a Node file change and therefore the ~12 min
+cold start. Deferred until an off-hours window the user approves.
+
+### Also on deck (unchanged, awaiting user window / data)
+- P1 Verify ELSS "Sell by Amount" fix on live (backend curl probe only,
+  no restart) — not done this session; waiting for a sell-test case the
+  user is comfortable with on live data.
+- P1 Re-apply CORS fail-fast to `kinntegrarcomm` — deferred to off-hours.
+- P1 Downshift ASP S1 → B2 — restart required.
+- P1 Housekeeping: delete duplicate `kinntegraapiprd` App Insights
+  (`05772325-5e4e-43ec-8992-bb493079a419`) — user approved; execute in a
+  separate ops batch.
+- P2 Ambar SQL rewrite — still blocked on UAT DB.
+- P2 Rotate `kinntegrakycarchive` to Archive tier.
+- P2 Tighten DMARC to `p=quarantine`.
+
