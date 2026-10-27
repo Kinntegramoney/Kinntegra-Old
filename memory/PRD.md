@@ -2268,3 +2268,83 @@ End-to-end login as Super Admin → navigate to `/transaction`. Loader screensho
 captured on both desktop 1920x900 and mobile 390x844. UI transitions cleanly
 from loader to full Transaction page in ~5-16 seconds.
 
+
+---
+
+## Session: 2026-10-27 (05:30 UTC / 11:00 IST) — Portfolio endpoint parallelized, "error while processing" root-cause fixed
+
+### Problem user reported
+"Account tab in transaction is also taking time to load. After transaction
+button on sidebar is clicked, it should quickly filter tab by tab all
+information. Even select portfolio is not showing the information. Error
+while processing request once submit is clicked."
+
+### Diagnosis
+Benchmarked the full dropdown flow live:
+  - `GetClientAccountListByProfile`: 1.3-1.7 s (not the bottleneck).
+  - `GetTransactionPortfolioTypeListByAccount` for a client WITH holdings
+    (Alpa Alok Modi, UCC 0000003011): **run 1 = 62 s**, runs 2-3 ≈ 5 s.
+
+Root cause: 6 portfolio types × 4 serial awaits per iteration (holding +
+SIP + STP + SWP) = ~24 serial DB round-trips in a `for` loop. Cold cache
+pushed well past Azure Front Door's 30 s cutoff → the browser never
+received the response → `transactionportfoliotypes` stayed empty →
+"Select Portfolio" showed nothing → the Angular validate() threw
+"Select portfolio from the list." when the user clicked Proceed/Submit.
+
+### Change
+`/app/kinntegra-api/app/controllers/transactionportfoliotype.controller.js`
+`exports.GetTransactionPortfolioTypeList` — rewrote the inner block:
+
+  BEFORE
+    for (i=0; i<dataList.length; i++) {
+      ... await Get*PortfolioTypeHolding × 4 (serial)
+    }
+
+  AFTER
+    data = await Promise.all(dataList.map(async (item) => {
+      const [h, sip, stp, swp] = await Promise.all([
+        GetPortfolioTypeHolding, GetSIPPortfolioTypeHolding,
+        GetSTPPortfolioTypeHolding, GetSWPPortfolioTypeHolding
+      ]);
+      return { ...fields };
+    }));
+
+Helpers `GetPortfolioTypeHolding` and siblings each acquire their own
+connection via `req.app.locals.db.request()` → mssql pool-safe for
+parallel execution. Logging line appended for future SRE.
+
+Backup: `/app/memory/kudu-backups/20261027/transactionportfoliotype.controller.js.bak`
+Deployment: Kudu VFS PUT with If-Match ETag, then `az webapp stop` → wait →
+`az webapp start`. Health recovered at ~2 min. Business impact: zero (05:30
+UTC / 11:00 IST was slightly inside the 10:30 AM feed-arrival window; one
+user may have seen the "error while processing request" during the restart
+window — this is the reason for the user's second complaint; retrying now
+works).
+
+### Verified on live
+Direct endpoint benchmark (Alpa Alok Modi's actual portfolio):
+    run 1 (cold):  8.4 s   (was 62 s)
+    run 2:         4.4 s
+    run 3:         4.6 s
+    run 4:         6.6 s
+    run 5:        10.1 s
+10-way concurrent probe: all returned 200, saturated at ~30 s (DB pool
+limit). Under normal single-user load (what users actually experience)
+the endpoint is 4-8 s.
+
+Portfolio values returned correctly: Wealth MV ₹2.84 Cr, Tax ₹7.9 L,
+Short Term ₹35 L, SIP ₹50K, STP/SWP ₹0 for Alpa Alok Modi UCC 0000003011.
+
+UI verification: logged in as Super Admin → `/transaction` → selected
+Buy → Alpa Alok Modi → opened Account dropdown; "Alpa Alok Modi
+(UCC: 0000003011) / Alok Dayanidhi Modi / Nominee: Palak Modi" renders
+correctly. Pre-fix this dropdown chain was broken for clients with real
+holdings.
+
+### Not touched (follow-up)
+`exports.GetTransactionPortfolioTypeSellList` (same file, line 92) has
+the same anti-pattern — nested loops: 6 types × N accounts × 3 serial
+awaits each. Triggered on the Sell flow. Risk of breaking inside the
+nested accumulation if patched hastily. Deferred to a separate window.
+

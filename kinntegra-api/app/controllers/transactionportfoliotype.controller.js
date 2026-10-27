@@ -42,44 +42,43 @@ exports.GetTransactionPortfolioTypeList = async (req, res) => {
             dataList = readResult.recordset;
         }
 
+        // Perf fix (Oct 2026): previously this ran dataList.length * 4 awaits
+        //   serially (~20-28 round trips, 60s cold-cache for a real portfolio).
+        //   Now runs each portfolio type's 4 holding lookups in parallel, and
+        //   all portfolio types in parallel too. Expected ~1 round-trip latency.
         var data = [];
         if (dataList.length > 0) {
-            for (let i = 0; i < dataList.length; i++) {
-                var marketValue = 0;
-                var sipAmount = 0;
-                var stpAmount = 0;
-                var swpAmount = 0;
-
-                if (ClientAccountId != undefined && ClientAccountId != null && dataList[i].Code != 'A') {
-                    var portfolioData = await transactionController.GetPortfolioTypeHolding(req, currentDate.toFormat('yyyy-MM-dd'), dataList[i].Code, ClientAccountId);
-                    marketValue = portfolioData.HoldingAmount;
-
-                    var sipPortfolioData = await transactionController.GetSIPPortfolioTypeHolding(req, cryptoEngine.ParamEncrypt(dataList[i].Id, true), ClientAccountId);
-
-                    sipAmount = sipPortfolioData.HoldingAmount;
-
-                    // STP-SWP-CARD-2026-02: monthly STP + SWP totals for the portfolio card
-                    var stpPortfolioData = await transactionController.GetSTPPortfolioTypeHolding(req, cryptoEngine.ParamEncrypt(dataList[i].Id, true), ClientAccountId);
-                    stpAmount = stpPortfolioData.HoldingAmount;
-
-                    var swpPortfolioData = await transactionController.GetSWPPortfolioTypeHolding(req, cryptoEngine.ParamEncrypt(dataList[i].Id, true), ClientAccountId);
-                    swpAmount = swpPortfolioData.HoldingAmount;
+            const dateStr = currentDate.toFormat('yyyy-MM-dd');
+            const tPar = Date.now();
+            data = await Promise.all(dataList.map(async (item) => {
+                let marketValue = 0, sipAmount = 0, stpAmount = 0, swpAmount = 0;
+                if (ClientAccountId != undefined && ClientAccountId != null && item.Code != 'A') {
+                    const encId = cryptoEngine.ParamEncrypt(item.Id, true);
+                    const [h, sip, stp, swp] = await Promise.all([
+                        transactionController.GetPortfolioTypeHolding(req, dateStr, item.Code, ClientAccountId),
+                        transactionController.GetSIPPortfolioTypeHolding(req, encId, ClientAccountId),
+                        transactionController.GetSTPPortfolioTypeHolding(req, encId, ClientAccountId),
+                        transactionController.GetSWPPortfolioTypeHolding(req, encId, ClientAccountId)
+                    ]);
+                    marketValue = h.HoldingAmount;
+                    sipAmount = sip.HoldingAmount;
+                    stpAmount = stp.HoldingAmount;
+                    swpAmount = swp.HoldingAmount;
                 }
-
-                let dataItem = {
-                    Id: cryptoEngine.ParamEncrypt(dataList[i].Id, true),
-                    Name: dataList[i].Name,
-                    Code: dataList[i].Code,
-                    RecordOrder: dataList[i].RecordOrder,
+                return {
+                    Id: cryptoEngine.ParamEncrypt(item.Id, true),
+                    Name: item.Name,
+                    Code: item.Code,
+                    RecordOrder: item.RecordOrder,
                     MarketValue: marketValue,
                     SIPAmount: sipAmount,
                     STPAmount: stpAmount,
                     SWPAmount: swpAmount,
-                    Created: dataList[i].Created,
-                    Modified: dataList[i].Modified
+                    Created: item.Created,
+                    Modified: item.Modified
                 };
-                data.push(dataItem)
-            }
+            }));
+            console.log(`[GetTransactionPortfolioTypeList] account=${ClientAccountId ? ClientAccountId.slice(0,8)+'...' : 'none'} types=${dataList.length} parMs=${Date.now()-tPar}`);
         }
         res.status(200).send({ Status: true, Message: "", Data: data });
     }
