@@ -2452,3 +2452,43 @@ Post-commit confirmed via the GetClientAccountListByProfile SP shape:
 
 No code change, no restart.
 
+
+---
+
+## Session: 2026-10-27 (07:00 UTC / 12:30 IST) — Orphan folios auto-resolved for Sutapa Bhattacharya
+
+### Problem user reported
+"In transactions it's still showing no UCC. Folios not mapped yet."
+
+### Root cause (actual)
+It was NOT a Kinntegra data entry bug. The CAMS/Karvy feeds attach folios
+with just PAN + FirstHolderName; the UCC column is left blank. Something
+upstream is supposed to enrich UCC onto those feed folios post-ingest, but
+2,957 feed folios system-wide still had blank UCC.
+
+### Existing mechanism
+System already had `GetAutoResolvableOrphanFolios` + `ApplyAutoResolveOrphanFolios`
+SPs (deployed by a previous session - see /app/deploy/webapp_deploy_autoresolve.zip).
+These match orphan folios to a UCC via two unambiguous sources:
+  1. `FeedBSEOrderStatus.ClientCode` by FolioNumber
+  2. `FeedCamsWbr2.scanrefno` → `ClientTransactionAllocation` → … → `ClientAccount.UCC`
+
+347 total auto-resolvable orphans across all clients; 17 for Sutapa alone.
+
+### Action taken (live)
+Ran `ApplyAutoResolveOrphanFolios` with CSV of Sutapa's 17 FolioIds
+(22209,22592,95,7909,13174,31827,21257,20484,16084,36445,36618,4800,4654,18322,
+29371,6019,3422). SP returned RowsUpdated=17. Post-check: zero still blank;
+all 17 now carry UCC '0000000035'. Transaction wrapped the call; committed.
+
+### Observed behavior for Debasis's NRI UCCs (0000000031, 0000000034)
+Auto-resolve candidates query returned no orphans mapping to these UCCs
+(because no BSE orders exist for them). Confirms user's note that these
+NRI accounts follow a different flow.
+
+### Next scale decision
+Run `EXEC ApplyAutoResolveOrphanFolios @FolioIdsCsv='<all 347 ids>'` to
+auto-fix every orphan across the whole DB in one shot. All 347 are
+unambiguous single-UCC matches by design of the SP, so this is safe.
+Awaiting user confirmation.
+
