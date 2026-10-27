@@ -2159,3 +2159,70 @@ cold start. Deferred until an off-hours window the user approves.
 - P2 Rotate `kinntegrakycarchive` to Archive tier.
 - P2 Tighten DMARC to `p=quarantine`.
 
+
+---
+
+## Session: 2026-10-27 (01:00 UTC / 06:30 IST) — Permanent patch for GetClientTransactionProfiles deployed
+
+### Problem
+After the hot `sp_recompile` from the previous session, Transaction page became usable
+but still intermittently slow (13-65 s depending on container state). The permanent
+fix needed a Node file change which earlier handoffs flagged as a 12-min cold start.
+
+### Solution shipped
+Patched `/app/kinntegra-api/app/controllers/client.controller.js` lines 6764-6808,
+the `exports.GetClientTransactionProfiles` handler. Same pattern as the Trade Log fix
+already in `applog.controller.js:GetTradeLog`:
+
+  - Pull raw rows from SP.
+  - If user_role === 'Employee', filter rows BEFORE the TripleDES encrypt loop.
+  - If user_role is anything else (Super Admin / Associate / Client), SKIP the
+    per-row `cryptoEngine.ParamEncrypt(EmployeeId, true)` entirely. All three
+    Angular consumers (`transaction`, `transaction-tagging-step-one`,
+    `trade-log-filter-modal`) only read item.Name + item.PANCardNumber, so EmployeeId
+    being an integer vs an encrypted string is a no-op for the UI.
+  - Added one `[GetClientTransactionProfiles]` structured log line for future SRE.
+  - Added `sqlMs` timing to the log.
+
+Byte-exact diff proved before upload; backup of the pre-patch file saved to
+`/app/memory/kudu-backups/20261027/client.controller.js.bak`. Patched file was PUT
+via Kudu VFS with If-Match ETag. SHA256 pre-upload matched the handoff baseline;
+post-upload SHA256 matches the local patched copy.
+
+### Deployment detail (worth remembering)
+`az webapp restart` alone did NOT bounce the Node worker — the API came back with
+healthcheck 200 within 34 s but the old module was still loaded (verified: response
+EmployeeId was still TripleDES-encrypted hex, timing unchanged at 37-48 s).
+`az webapp stop` → wait 15 s → `az webapp start` DID force a clean container recycle.
+API healthy at ~2.5 min; module fully refreshed (response EmployeeId became raw int,
+timing dropped to 4-6 s).
+Lesson: for a true module reload on Linux Node App Service, prefer stop/start over
+restart.
+
+### Verified live (as Super Admin)
+Direct endpoint benchmark (5 runs):
+    run 1: 5.7 s / 416,909 B
+    run 2: 5.0 s / 416,909 B
+    run 3: 4.2 s / 416,909 B
+    run 4: 5.0 s / 416,909 B
+    run 5: 4.7 s / 416,909 B
+(Pre-patch comparable runs were 32-55 s / 540,281 B.)
+
+End-to-end UI (Playwright, desktop 1920x900 + mobile 390x844): Transaction page
+fully renders in 16.5 s from navigation. New Transaction form, Transactions
+sidebar with Recent/Pending/Recommended/Reminder tabs populated with real data
+(Alpa Alok Modi ₹3,00,000 etc.), Buy data loading banner, Super Admin badge.
+Zero JS errors. Zero non-2xx responses.
+
+### Residual notes
+- SP `GetClientTransactionProfiles` SQL side: avg 2 s, last 0.8 s after recompile.
+  No index work was required on SQL — the Node encrypt loop was the dominant cost.
+- Response shape change for non-Employee callers: `item.EmployeeId` is now an
+  integer-as-string ("0", "3", etc.) rather than the previous 24-char hex. No
+  Angular code reads this field. Should any future consumer need it encrypted,
+  the Employee branch of the handler shows the exact snippet.
+- The sibling endpoint `GetClientAccountListByAssociateId` (3.5 MB payload) has
+  the identical pattern problem but is NOT currently called by the Transaction
+  page (webapp has it commented). If/when it is re-enabled it will need the same
+  surgical patch.
+

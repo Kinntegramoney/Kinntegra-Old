@@ -6768,26 +6768,36 @@ exports.GetClientTransactionProfiles = async (req, res) => {
 
     try {
         var dataList = [];
+        const tSql = Date.now();
 
         const readRequest = req.app.locals.db.request();
         readRequest.input("AssociateId", cryptoEngine.ParamDecrypt(AssociateId, true));
         const readResult = await readRequest.execute("GetClientTransactionProfiles");
-        if (readResult.recordset.length > 0) {
-            dataList = readResult.recordset.map(item => {
-                const EmployeeId = cryptoEngine.ParamEncrypt(item.EmployeeId, true);
+        const sqlMs = Date.now() - tSql;
 
+        // Perf fix (Oct 2026): the only webapp consumers of this endpoint read
+        //   Name + PANCardNumber for a dropdown. EmployeeId is used only to
+        //   scope rows for the Employee role. For Super Admin / Associate roles
+        //   the ~5,364-row TripleDES encrypt loop is pure wasted CPU (~15s on B1).
+        // Same pattern already in applog.controller.js:GetTradeLog.
+        let rawRows = readResult.recordset || [];
+        const isEmployee = req.User && req.User.user_role === 'Employee';
+        if (isEmployee && rawRows.length > 0) {
+            const empId = String(req.User.employee_id || '').toLowerCase();
+            rawRows = rawRows.filter(x => cryptoEngine.ParamEncrypt(x.EmployeeId, true).toLowerCase() === empId);
+        }
+
+        let data;
+        if (isEmployee) {
+            data = rawRows.map(item => {
+                const EmployeeId = cryptoEngine.ParamEncrypt(item.EmployeeId, true);
                 return { ...item, EmployeeId };
             });
+        } else {
+            data = rawRows;
         }
 
-        var data = [];
-
-        data = dataList;
-
-        if (req.User.user_role == 'Employee') {
-            data = dataList.filter(x => x.EmployeeId.toLowerCase() == req.User.employee_id.toLowerCase());
-        }
-
+        console.log(`[GetClientTransactionProfiles] sqlMs=${sqlMs} rawRows=${(readResult.recordset||[]).length} outRows=${data.length} role=${(req.User||{}).user_role||'?'}`);
         res.status(200).send({ Status: true, Message: "", Data: data });
     }
     catch (err) {
