@@ -78,6 +78,7 @@ export class TransactionComponent {
   switchByList: any = [];
   stpTypeList: any = [];
   isLoading: boolean = false;
+  profilesLoading: boolean = true;
   objRecentTransactions: any = [];
   objAllRecentTransactions: any = [];
   objPendingTransactions: any = [];
@@ -499,13 +500,20 @@ export class TransactionComponent {
   }
 
   getClientProfileListByAssociateId() {
-    this.clientService.GetClientTransactionProfiles(this.associate).subscribe((result) => {
-      if (result.Status == true) {
-        this.profiles = result.Data.map((item: any) => {
-          const DisplayValue = item.Name + ' - ' + item.PANCardNumber;
+    this.profilesLoading = true;
+    this.clientService.GetClientTransactionProfiles(this.associate).subscribe({
+      next: (result) => {
+        if (result.Status == true) {
+          this.profiles = result.Data.map((item: any) => {
+            const DisplayValue = item.Name + ' - ' + item.PANCardNumber;
 
-          return { ...item, DisplayValue };
-        });
+            return { ...item, DisplayValue };
+          });
+        }
+        this.profilesLoading = false;
+      },
+      error: () => {
+        this.profilesLoading = false;
       }
     });
   }

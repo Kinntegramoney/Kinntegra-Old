@@ -2226,3 +2226,45 @@ Zero JS errors. Zero non-2xx responses.
   page (webapp has it commented). If/when it is re-enabled it will need the same
   surgical patch.
 
+
+---
+
+## Session: 2026-10-27 (05:00 UTC / 10:30 IST) — Transaction page loader indicator shipped
+
+### Problem
+User reported: "while transaction button is clicked on sidebar, page goes blank
+while loading. There has to be a loading button to make the user understand that
+its in process".
+
+Even after the backend perf fix (16s render), the UI was fully blank below the
+sidebar during those initial seconds because `transaction.component.html` wraps
+the entire body behind `*ngIf="profiles.length > 0"`.
+
+### Change
+Angular webapp:
+  - `kinntegra-webapp/src/app/views/transaction/transaction.component.ts`
+      • New field: `profilesLoading: boolean = true;` (initialized true so loader
+        shows from the first paint).
+      • `getClientProfileListByAssociateId()` now uses `.subscribe({ next, error })`
+        and toggles `profilesLoading = false` in both success and failure paths.
+  - `kinntegra-webapp/src/app/views/transaction/transaction.component.html`
+      • Inserted a loader block before the existing `<div class="main" *ngIf="profiles.length > 0">`.
+      • Shown while `profilesLoading && profiles.length === 0`.
+      • Uses the house `spinner-border text-primary` style (same as Trade Log).
+      • Markup: `data-testid="transaction-loader"` for QA.
+      • Text: "Loading your transactions… / This may take a few seconds."
+
+### Build + deploy
+    cd /app/kinntegra-webapp
+    ./node_modules/.bin/ng build --configuration production    # 62 s
+    cd dist/kinntegrawebapp/browser && zip -qr /tmp/webapp_deploy_YYYYMMDD_HHMM.zip .
+    curl ... /api/zipdeploy?isAsync=true  (status "success" in ~20 s)
+
+Live bundle verified: `main-5ZQU3SZV.js` contains strings `profilesLoading` and
+`Loading your transactions`. Zero downtime (static files).
+
+### Verified on live
+End-to-end login as Super Admin → navigate to `/transaction`. Loader screenshot
+captured on both desktop 1920x900 and mobile 390x844. UI transitions cleanly
+from loader to full Transaction page in ~5-16 seconds.
+
