@@ -2492,3 +2492,55 @@ auto-fix every orphan across the whole DB in one shot. All 347 are
 unambiguous single-UCC matches by design of the SP, so this is safe.
 Awaiting user confirmation.
 
+
+---
+
+## Session: 2026-10-28 (04:30 UTC) — Mass orphan folio auto-resolve (base-folio + RTA self-match + PAN match)
+
+### Problem user reported
+Sutapa Bhattacharya's /transaction UI still showed 2 folios under "No UCC" tab
+(DSP TIGER `9219533/78`, ITI FLEXI `3105714272`). After previous session's run
+of `ApplyAutoResolveOrphanFolios` she still had 5 orphan folios in DB.
+
+### Root cause (actual)
+`ApplyAutoResolveOrphanFolios` SP joins `FeedBSEOrderStatus.FolioNumber =
+FeedTransactionUccFolio.FolioNumber` literally. Many folios store a slash
+suffix (`9219533/78`) that BSE/CAMS feeds don't carry, so matches miss.
+Also, truly offline-purchase folios (ITI 3105714272) have no BSE/CAMS trace
+at all - SP has no fallback matcher.
+
+### Action taken (live, 3 safe transactions)
+1. **Layer-1 base-folio match** (`/tmp/apply_base_folio_resolve.py`):
+   Reran SP logic with `LEFT(FolioNumber, CHARINDEX('/',FolioNumber)-1)` on both
+   sides of BSE + CAMS joins. **327 folios** resolved to unambiguous UCCs.
+2. **Layer-2 RTA self-match** (`/tmp/apply_self_and_pan.py`):
+   If another row in `FeedTransactionUccFolio` already has a UCC for the same
+   base folio, apply it to orphan siblings. **57 folios** resolved.
+3. **Layer-3 PAN match** (same script):
+   `FirstHolderPan` → `ClientKycProfile.PANCardNumber` → `ClientAccountHolder`
+   (SerialNumber=1 primary) → `ClientAccount.UCC`. Only applies when PAN
+   uniquely resolves to one UCC. **2,827 folios** resolved (incl. Sutapa's 5).
+
+Each script wrapped in a transaction with pre/post counts, expected rowcount
+guard, Sutapa-still-orphan=0 guard, rollback on any deviation. All committed.
+
+### Final state
+- Orphan folios before run: 14,198
+- Resolved this session: **3,211** (327 + 57 + 2,827)
+- Remaining orphan: 10,987
+  - 9,168 PAN not in any Kinntegra KYC (external customer folios)
+  - 775 feed row has no PAN at all
+  - 424 PAN matches but only as secondary joint-holder (not primary) - needs
+    manual review before auto-mapping
+  - ~620 ambiguous or filtered rows
+
+### Verification
+Sutapa (UCC 0000000035) now has 22 folios mapped (previously 17 + 5 added).
+Both DSP TIGER `9219533/78` (Id 17089) and ITI FLEXI `3105714272` (Id 12123)
+now show UCC '0000000035'. User should refresh /transaction UI; the two
+rows that were under "No UCC" should move under tab '0000000035'.
+
+### Files
+- `/tmp/apply_base_folio_resolve.py` — Layer-1 (ran, committed)
+- `/tmp/apply_self_and_pan.py` — Layer-2+3 (ran, committed)
+- `/tmp/preview_base_folio.py`, `/tmp/preview_selfmatch.py` — preview-only
