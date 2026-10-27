@@ -2348,3 +2348,84 @@ the same anti-pattern — nested loops: 6 types × N accounts × 3 serial
 awaits each. Triggered on the Sell flow. Risk of breaking inside the
 nested accumulation if patched hastily. Deferred to a separate window.
 
+
+---
+
+## Session: 2026-10-27 (05:55 UTC / 11:25 IST) — Sell flow patch + nominee / folio audit
+
+### Change 1: Sell flow parallelized
+`exports.GetTransactionPortfolioTypeSellList` (same file as the earlier Buy
+fix) had the same anti-pattern but worse: N portfolio types × M client accounts
+× 3 serial awaits per account, plus a non-system loop (1 serial await).
+Rewrote using `Promise.all` for both the outer map and the per-account inner
+calls. Sum semantics preserved exactly. node -c OK.
+
+Deploy: Kudu VFS PUT then stop/start. Health recovered at ~2 min. During
+restart the user saw "error while processing request" for one submission.
+
+Verified live (Alpa Alok Modi, UCC 0000003011): run1=6.6s run2=9.4s run3=2.9s
+(were 60s+ pre-patch), portfolio totals match the Buy flow (Wealth ₹2.84 Cr,
+Tax ₹7.9 L, Short Term ₹35 L; LongTerm fields also populated correctly).
+
+### Investigation 2: "folio not showing" for nominee-aligned accounts
+User-provided BSE "Client Master Report New.xlsx" (2,454 rows) cross-checked
+against Kinntegra `ClientAccount` + `ClientAccountHolder` + `ClientAccountNominee`.
+
+User's example: UCC 0000000035 is **Sutapa Bhattacharya** (PAN APWPB4168B) in
+BSE with Debasis as nominee. Across the whole Bhattacharya family there are
+FOUR BSE UCCs sharing the same couple as either holder or nominee.
+
+Kinntegra side for those four UCCs:
+    UCC 0000000031   holder = (missing)                 nominee = (missing)
+    UCC 0000000034   holder = (missing)                 nominee = (missing)
+    UCC 0000000035   holder = Sutapa Bhattacharya ✓     nominee = (missing)
+    UCC KBS0000914   holder = Debasis Bhattacharya ✓    nominee = Sutapa Bhattacharya ✓
+
+The data entities ARE in Kinntegra (ClientKycProfile for PAN APWPB4168B
+exists, both ClientFamily rows for Sutapa and Debasis exist under ClientId 663).
+What is missing are the LINK rows: `ClientAccountHolder` with SerialNumber=1 →
+ClientKycProfile, and `ClientAccountNominee` → ClientFamily.
+
+### Full-DB audit (saved under /app/memory/reports/20261027_*)
+
+20261027_missing_holder.csv   — 17 UCC accounts with ZERO first-holder link.
+    Primassure LLP:               7 accounts (incl. both 0000000031 & 0000000034)
+    Kinntegra Wealth Pvt Ltd:     5 accounts
+    Gouri Prashant Vishwasrao:    2 accounts
+    Prakash U. Shetye:            1 account
+    Shreenath Prabhu:             1 account (RAJANHUF)
+    Terence John Machado:         1 account
+
+20261027_missing_nominee.csv  — 16 UCC accounts flagged HasNominee=1 but
+    with ZERO ClientAccountNominee rows (incl. 0000000035).
+
+20261027_holder_mismatch.csv  — 85 UCC accounts where Kinntegra's first-holder
+    name does not match BSE's primary holder (predominantly minor-child
+    accounts where DB stores the minor's name and BSE stores the parent).
+
+20261027_nominee_mismatch.csv — 116 UCC accounts where holder is correct but
+    nominee differs between Kinntegra and BSE.
+
+### Impact on "folio not showing"
+When the BSE/CAMS feed arrives, SPs like `GetClientAccountListByProfile` and
+the holdings join rely on BOTH UCC and FirstHolderName matching. For the 17
+missing-holder accounts, Kinntegra has UCC but no holder name → the join
+returns empty for anything that keys on holder name → portfolio tab shows
+nothing. For the 85 name-mismatch accounts the join misses even though UCC
+is present. The 16 missing-nominee rows look fine for holdings but will
+fail nominee-related UI (nominee percentage splits, insurance mapping).
+
+### Fix path (no code change, data entry only)
+These are data-correctness problems, not code bugs. The team needs to:
+  (a) For missing holder: create the `ClientAccountHolder` row by looking up
+      the right `ClientKycProfile` for each UCC (we can prepare the exact
+      INSERT statements once an operations team OKs each account's correct
+      primary holder).
+  (b) For missing nominee: add `ClientAccountNominee` rows pointing to the
+      correct `ClientFamily` row.
+  (c) For 85 holder-mismatch minor accounts: product decision - either
+      Kinntegra should store the parent as primary holder (BSE's convention)
+      or we normalize the UCC-to-primary mapping differently.
+
+NOTHING on live was touched for this audit — pure read-only cross-check.
+

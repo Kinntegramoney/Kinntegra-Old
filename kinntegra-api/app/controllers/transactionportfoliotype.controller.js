@@ -107,70 +107,73 @@ exports.GetTransactionPortfolioTypeSellList = async (req, res) => {
             dataList = readResult.recordset;
         }
 
+        // Perf fix (Oct 2026): previously N portfolio types × M client accounts
+        //   with 3 serial awaits each (plus 1 for non-system accounts) made this
+        //   O(N*M*3) DB round-trips. For a client with 2 system accounts across
+        //   4 chargeable types that is 24 serial queries. Now runs all per-account
+        //   calls in parallel; sum semantics are preserved exactly.
         var data = [];
         if (dataList.length > 0) {
-            for (let i = 0; i < dataList.length; i++) {
-                var marketValue = 0;
-                var longTermValue = 0;
-                var shortTermValue = 0;
-                var sipAmount = 0;
-                var exitFreeValue = 0;
-                var lockFreeValue = 0;
+            const dateStr = currentDate.toFormat('yyyy-MM-dd');
+            const systemAccts = ClientAccountsData.filter(x => x.UCC != '');
+            const nonSystemAccts = ClientAccountsData.filter(x => x.UCC == '');
+            const tPar = Date.now();
+            data = await Promise.all(dataList.map(async (item) => {
+                let marketValue = 0, longTermValue = 0, shortTermValue = 0;
+                let sipAmount = 0, exitFreeValue = 0, lockFreeValue = 0;
 
-                if (dataList[i].Code != 'A' && dataList[i].Code != 'O') {
-                    var systemClientAccounts = ClientAccountsData.filter(x => x.UCC != '');
-                    for (let j = 0; j < systemClientAccounts.length; j++) {
-                        var ClientAccountId = systemClientAccounts[j].Id;
-
-                        var portfolioData = await transactionController.GetPortfolioTypeHolding(req, currentDate.toFormat('yyyy-MM-dd'), dataList[i].Code, ClientAccountId);
-                        marketValue += portfolioData.HoldingAmount;
-
-                        var portfolioSellData = await transactionController.GetPortfolioTypeSellHolding(req, currentDate.toFormat('yyyy-MM-dd'), dataList[i].Code, ClientAccountId);
-                        longTermValue += portfolioSellData.LongTermAmount;
-                        shortTermValue += portfolioSellData.ShortTermAmount;
-                        exitFreeValue += portfolioSellData.ExitFreeAmount;
-                        lockFreeValue += portfolioSellData.LockFreeAmount;
-
-                        var sipPortfolioData = await transactionController.GetSIPPortfolioTypeHolding(req, cryptoEngine.ParamEncrypt(dataList[i].Id, true), ClientAccountId);
-
-                        sipAmount += sipPortfolioData.HoldingAmount;
+                if (item.Code != 'A' && item.Code != 'O') {
+                    const encTypeId = cryptoEngine.ParamEncrypt(item.Id, true);
+                    const sysResults = await Promise.all(systemAccts.map(async (acc) => {
+                        const [h, sh, sip] = await Promise.all([
+                            transactionController.GetPortfolioTypeHolding(req, dateStr, item.Code, acc.Id),
+                            transactionController.GetPortfolioTypeSellHolding(req, dateStr, item.Code, acc.Id),
+                            transactionController.GetSIPPortfolioTypeHolding(req, encTypeId, acc.Id)
+                        ]);
+                        return { h, sh, sip };
+                    }));
+                    for (const { h, sh, sip } of sysResults) {
+                        marketValue    += h.HoldingAmount;
+                        longTermValue  += sh.LongTermAmount;
+                        shortTermValue += sh.ShortTermAmount;
+                        exitFreeValue  += sh.ExitFreeAmount;
+                        lockFreeValue  += sh.LockFreeAmount;
+                        sipAmount      += sip.HoldingAmount;
                     }
 
-                    var nonSystemClientAccounts = ClientAccountsData.filter(x => x.UCC == '');
-                    for (let j = 0; j < nonSystemClientAccounts.length; j++) {
-                        var FirstHolderName = nonSystemClientAccounts[j].FirstHolderName;
-                        var SecondHolderName = nonSystemClientAccounts[j].SecondHolderName;
-                        var ThirdHolderName = nonSystemClientAccounts[j].ThirdHolderName;
-                        var FirstNomineeName = nonSystemClientAccounts[j].FirstNomineeName;
-                        var SecondNomineeName = nonSystemClientAccounts[j].SecondNomineeName;
-                        var ThirdNomineeName = nonSystemClientAccounts[j].ThirdNomineeName;
-                        var GuardianName = nonSystemClientAccounts[j].GuardianName;
-
-                        var portfolioSellData = await transactionController.GetPortfolioTypeSellHoldingNonAccount(req, currentDate.toFormat('yyyy-MM-dd'), dataList[i].Code, FirstHolderName, SecondHolderName, ThirdHolderName, FirstNomineeName, SecondNomineeName, ThirdNomineeName, GuardianName);
-                        marketValue += portfolioSellData.CurrentAmount;
-                        longTermValue += portfolioSellData.LongTermAmount;
-                        shortTermValue += portfolioSellData.ShortTermAmount;
-                        exitFreeValue += portfolioSellData.ExitFreeAmount;
-                        lockFreeValue += portfolioSellData.LockFreeAmount;
+                    const nonSysResults = await Promise.all(nonSystemAccts.map(acc =>
+                        transactionController.GetPortfolioTypeSellHoldingNonAccount(
+                            req, dateStr, item.Code,
+                            acc.FirstHolderName, acc.SecondHolderName, acc.ThirdHolderName,
+                            acc.FirstNomineeName, acc.SecondNomineeName, acc.ThirdNomineeName,
+                            acc.GuardianName
+                        )
+                    ));
+                    for (const d of nonSysResults) {
+                        marketValue    += d.CurrentAmount;
+                        longTermValue  += d.LongTermAmount;
+                        shortTermValue += d.ShortTermAmount;
+                        exitFreeValue  += d.ExitFreeAmount;
+                        lockFreeValue  += d.LockFreeAmount;
                     }
                 }
 
-                let dataItem = {
-                    Id: cryptoEngine.ParamEncrypt(dataList[i].Id, true),
-                    Name: dataList[i].Name,
-                    Code: dataList[i].Code,
-                    RecordOrder: dataList[i].RecordOrder,
+                return {
+                    Id: cryptoEngine.ParamEncrypt(item.Id, true),
+                    Name: item.Name,
+                    Code: item.Code,
+                    RecordOrder: item.RecordOrder,
                     MarketValue: marketValue,
                     LongTermValue: longTermValue,
                     ShortTermValue: shortTermValue,
                     ExitFreeValue: exitFreeValue,
                     LockFreeValue: lockFreeValue,
                     SIPAmount: sipAmount,
-                    Created: dataList[i].Created,
-                    Modified: dataList[i].Modified
+                    Created: item.Created,
+                    Modified: item.Modified
                 };
-                data.push(dataItem)
-            }
+            }));
+            console.log(`[GetTransactionPortfolioTypeSellList] types=${dataList.length} sysAccts=${systemAccts.length} nonSysAccts=${nonSystemAccts.length} parMs=${Date.now()-tPar}`);
         }
         // console.log(data);
         res.status(200).send({ Status: true, Message: "", Data: data });
