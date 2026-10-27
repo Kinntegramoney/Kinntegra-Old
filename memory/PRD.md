@@ -2429,3 +2429,26 @@ These are data-correctness problems, not code bugs. The team needs to:
 
 NOTHING on live was touched for this audit — pure read-only cross-check.
 
+
+---
+
+## Session: 2026-10-27 (06:30 UTC / 12:00 IST) — Bhattacharya UCC 0000000035 nominee fix (live)
+
+User clarified: UCCs 0000000031 and 0000000034 are intentionally blank
+because the primary holder (Debasis Bhattacharya) is an NRI and those
+accounts are handled under a separate NRI flow. Scope reduced to UCC
+0000000035 (Sutapa Bhattacharya) only, where nominee was missing.
+
+Executed one INSERT inside a transaction with idempotency + post-check
+guards (/tmp/run_bhatta_fix.py; SQL kept at
+/app/memory/sql-backups/20261027_bhattacharya_fix.sql):
+
+    INSERT INTO ClientAccountNominee
+      (ClientAccountId=1146, ClientFamilyId=1736, RelationId=63, Shares=100, Created, Modified)
+    -> new row Id 8574
+
+Post-commit confirmed via the GetClientAccountListByProfile SP shape:
+    UCC 0000000035  Holder=Sutapa Bhattacharya  Nominee=Debasis Bhattacharya ✓
+
+No code change, no restart.
+
