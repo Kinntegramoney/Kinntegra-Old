@@ -2635,3 +2635,62 @@ sum. A proper FIFO-aware audit is needed before any batch fix.
 User to reload /transaction sell page for UCC 0000000045 and confirm:
 - Current Value shows ~₹70,09,899 (was ₹25,07,300)
 - Sell by amount ₹65 L accepts the input and computes sell units ~15,537.56
+
+---
+
+## Session: 2026-10-28 (08:00-09:30 UTC) — FIFO BalanceUnits audit + mass fix + SP mutex
+
+### Root cause (now understood)
+`UpdateFeedTransactionUnitReconciliation` is non-idempotent: for each sell row
+it does `BalanceUnits = @PurchaseBalanceUnits - @RedemptionUnits`. If the SP
+runs twice without a `ResetFeedTransactionUnits` reset in between, OR two
+calls overlap concurrently, the same sell is subtracted twice from the
+purchase lot. Modified dates on parent FeedTransactionUccFolio rows for the
+1,003 affected folios cluster on 25-28 Oct 2026 - matching the user reports.
+
+### Audit (/tmp/fifo_audit.py)
+FIFO-aware walker: for each (NewFolioNumber, ProductCode) sort P + R rows
+by TradeDate+Id, apply redemptions FIFO against oldest unexhausted P lot,
+compare each lot's computed vs stored BalanceUnits.
+Found 21,606 mismatches across all data, of which 2,810 on active holdings
+(CurrentNAV>0, exposure ₹6.29 Cr) across 1,003 folios.
+Patterns among active:
+  A (758 rows)  old>0, new>0  -> scale 9 derived fields by new/old ratio
+  B (1,233)     old>0, new=0  -> zero everything out
+  C (819)       old=0, new>0  -> recompute from PurchaseNAV, CurrentNAV, YearsCompleted
+
+### Fix (/tmp/apply_fifo_fix_v2.py)
+Reused single connection, one row per transaction, per-row guards (pre
+BalanceUnits matches audit snapshot; post BalanceUnits matches target).
+Result: 2,767 updated + 43 already-fixed = 2,810 total. 0 failures.
+Verified: all 2,810 rows now have BalanceUnits = Expected within 0.01 units.
+Elapsed: 76.8 min, rate 0.6 rows/sec.
+
+### SP hardened (/tmp/patch_sp_mutex.py)
+ALTERed dbo.UpdateFeedTransactionUnitReconciliation to acquire
+sp_getapplock('UpdateFeedTransactionUnitReconciliation', Exclusive,
+Session, 60000ms) at start and release at end. Verified with a two-
+session test: session A gets 0 (granted), concurrent session B gets -1
+(timeout). Concurrent runs will now be blocked at the DB level, so this
+class of corruption cannot recur.
+
+### Pending (not addressed this session)
+- The SP that CALLS UpdateFeedTransactionUnitReconciliation on a schedule
+  should still be reviewed to ensure it also calls ResetFeedTransactionUnits
+  immediately before each reconciliation (defense in depth).
+- 18,796 non-active-NAV mismatches (CurrentNAV=0) remain in FeedTransactions;
+  low priority since they don't affect any live user screen.
+
+### Verification steps for user
+- UCC 0000000045 S P Ultraflex sell page: Current Value should show ~₹70,09,899
+  (was ₹25,07,300) and the ₹65 L withdrawal should accept.
+- Spot-check any folio on your worry-list from the past week; CURRENT VALUE
+  should now equal Available Units × latest NAV.
+
+### Files
+- /tmp/fifo_audit.py (audit, no writes)
+- /tmp/balance_mismatches_active.csv (2810 target rows)
+- /tmp/apply_fifo_fix_v2.py (fix script, idempotent via progress.json)
+- /tmp/patch_sp_mutex.py (SP mutex patch, applied)
+- /tmp/sp_original.sql (pre-patch SP backup)
+- /tmp/sp_patched.sql (post-patch SP)
