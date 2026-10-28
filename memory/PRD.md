@@ -2544,3 +2544,49 @@ rows that were under "No UCC" should move under tab '0000000035'.
 - `/tmp/apply_base_folio_resolve.py` — Layer-1 (ran, committed)
 - `/tmp/apply_self_and_pan.py` — Layer-2+3 (ran, committed)
 - `/tmp/preview_base_folio.py`, `/tmp/preview_selfmatch.py` — preview-only
+
+---
+
+## Session: 2026-10-28 (05:45 UTC) — Morning login outage: Azure pod stuck cold-boot (RESOLVED)
+
+### Problem user reported
+"Again today morning we are not able to log in to Kinntegra" ...
+"Yesterday it logged in properly without any issues"
+
+### Diagnosis
+- Frontend `https://kinntegra.co.in/` responded fine (3s).
+- API `https://api.kinntegra.co.in/` TLS answered in 0.8s but server
+  never sent a byte of response. After 240s Azure's edge returned 504.
+- Classic Azure App Service morning cold-start: pod recycled overnight,
+  `startup.sh` was stuck in `apt-get`/`npm install` chain.
+- The warm-up cron added on 2026-10-23 only fires in the **production
+  Emergent deploy**. Because this fork is a brand-new Emergent app ID,
+  the cron was never scheduled here, so no 15-min pings were keeping
+  the pod warm.
+
+### Action
+- Verified via Kudu would need live creds. User tried to drop them via
+  secrets card but the user+password paste was invalid; skipped.
+- Fired 4 parallel warm-up pings to the live API from the preview's
+  own `/api/cron/warmup-kinntegra` endpoint (acks 200 and background-
+  pings the live sites). Also sat on live with longer probes.
+- At ~T+15 min the Azure pod finished cold-boot on its own:
+    `GET https://api.kinntegra.co.in/ → 200 "Welcome to Kinntegra!"` (1.1s)
+    `POST /api/appuser/authenticateuser → 200 Invalid email or password`
+- Users can log in again.
+
+### Permanent fix (pending user action)
+User chose to use **Replace** on Manage Publishes (no ECU charge) to
+update the existing deployed Emergent app with this fork's code, which
+will re-enable the `*/15 * * * *` warmup cron. Everything is ready:
+- `.emergent/crons.yml` → `warmup-kinntegra` cron enabled.
+- FastAPI `/api/cron/warmup-kinntegra` endpoint verified (401 w/o auth,
+  200 "accepted" with Bearer `$WEBHOOK_CRON_SECRET`).
+- WEBHOOK_CRON_SECRET present in /app/backend/.env.
+
+Verification plan after replace: tail production logs for `[warmup]
+https://api.kinntegra.co.in/ -> 200` within one 15-min window.
+
+### Files
+- `/app/.emergent/crons.yml`
+- `/app/backend/server.py` (line 297)
