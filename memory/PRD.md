@@ -2590,3 +2590,48 @@ https://api.kinntegra.co.in/ -> 200` within one 15-min window.
 ### Files
 - `/app/.emergent/crons.yml`
 - `/app/backend/server.py` (line 297)
+
+---
+
+## Session: 2026-10-28 (07:00 UTC) — UCC 0000000045 Current Value bug (FIXED)
+
+### Problem
+User on `/transaction` sell flow for S P Ultraflex Systems Pvt Ltd (UCC 0000000045),
+folio 46828136/13 (ICICI Prudential Liquid Fund - Growth) saw:
+- Available Units: 16,754.185 ✓
+- Current Value: ₹25,07,300 ✗ (expected ~₹70 L)
+- Could not sell ₹65 L.
+
+### Root cause
+`FeedTransactions.Id=887707` had `BalanceUnits = 5992.636` but math says:
+  27,515.7340 (Purchase) - 10,761.5490 (Redemption) = **16,754.185**
+The redemption's unit count was subtracted from the Purchase lot TWICE
+(16,754.185 - 10,761.549 = 5,992.636). All derived fields on the row
+(ExitFreeUnits, ExitFree/ShortTerm Amount, CurrentAmount, ProfitLoss) were
+consistent with the wrong BalanceUnits.
+
+### Fix
+`/tmp/fix_folio_46828136.py` - transactional UPDATE on Id=887707 only:
+   BalanceUnits         5992.636    -> 16754.185
+   ExitFreeUnits        5992.636    -> 16754.185
+   ExitFreePurchaseAmt  2504453.22  -> 7001939.15  (= 16754.185 * PurchaseNAV)
+   ExitFreeCurrentAmt   2507300.33  -> 7009899.07  (= 16754.185 * CurrentNAV)
+   ExitFreeProfit       2847.10     -> 7959.91
+   ProfitLoss           2847.10     -> 7959.91
+   CurrentAmount        2507300.33  -> 7009899.07
+   ShortTermUnits       5992.636    -> 16754.185
+   ShortTermAmount      2507300.33  -> 7009899.07
+Pre-check guard verified existing BalanceUnits & NAVs. Post-check verified
+new BalanceUnits & that CurrentAmount matches BalanceUnits*CurrentNAV within ₹1.
+Committed.
+
+### Systemic
+A naive FIFO-ignorant audit found 372,507 of 651,182 buy lots with BalanceUnits
+differing from (Buy.Units - Σ Sell.Units at folio+product level). Most of those
+are false positives because redemptions follow FIFO lot allocation, not simple
+sum. A proper FIFO-aware audit is needed before any batch fix.
+
+### Verification pending
+User to reload /transaction sell page for UCC 0000000045 and confirm:
+- Current Value shows ~₹70,09,899 (was ₹25,07,300)
+- Sell by amount ₹65 L accepts the input and computes sell units ~15,537.56
