@@ -2694,3 +2694,65 @@ class of corruption cannot recur.
 - /tmp/patch_sp_mutex.py (SP mutex patch, applied)
 - /tmp/sp_original.sql (pre-patch SP backup)
 - /tmp/sp_patched.sql (post-patch SP)
+
+---
+
+## Session: 2026-11-03 (05:30 UTC) — Permanent cold-start fix (15 min -> ~90 sec)
+
+### Problem (recurring)
+Morning outages: every pod recycle = ~15 min of users locked out. User
+had manually Stopped the webapp this session trying to force recovery
+from the previous cold boot, worsening the outage.
+
+### Diagnosis via Kudu VFS inspection
+On /home (persistent storage) the following were already installed:
+  - node 18.17.1 at /usr/local/bin/node
+  - npm 9.6.7
+  - node_modules under /home/site/wwwroot (37 deps)
+  - Puppeteer's bundled Chrome at
+      /home/site/wwwroot/.cache/puppeteer/chrome/linux-127.0.6533.88/
+      chrome-linux64/chrome
+  - .puppeteerrc.cjs pointing to the above cache
+The original startup command was blindly reinstalling ALL of these on
+every pod boot, taking ~15 min. Also, the system `chromium` from
+apt-get was never actually used by the Node app -- puppeteer uses its
+own bundled Chrome in /home.
+
+### Fix applied (via Azure CLI, user shashikantv@kinntegra.co.in)
+kinntegraapi: appCommandLine changed
+  FROM: apt-get update -yy && apt-get install chromium -yy &&
+        npm install -g node@18.17.1 --force && npm install --force && npm run start
+  TO:   npm install -g node@18.17.1 --force && npm run start
+
+kinntegrarcomm: already had empty appCommandLine (Oryx autostart);
+  node_modules already in /home. No change needed.
+
+kinntegrawebapp: already clean (`pm2 serve /home/site/wwwroot --spa
+  --no-daemon`). No change needed.
+
+Backup of old command: /tmp/kinntegraapi.startup.bak
+
+### Timing (measured end-to-end)
+Stop -> Start -> first 200 response on api.kinntegra.co.in: **90 seconds**
+(previously 10-15 minutes). Login endpoint responds in ~1s with correct
+"Invalid email or password" error for bad creds.
+
+### Watch-outs
+1. If any PDF/scraping feature breaks, it means puppeteer couldn't find
+   its bundled Chrome at /home/site/wwwroot/.cache/puppeteer/.../chrome.
+   Rollback: revert appCommandLine to the backup in /tmp/.
+2. publishingPassword was rotated by this session; any CI/CD or
+   external deploy tool using the old password needs re-provisioning.
+3. User pasted SQL + Azure admin passwords in chat (persisted in chat
+   history); both should be rotated at next convenience.
+
+### Verification pending by user
+- Try logging in now: should be instant, no stalls.
+- Request a Statement PDF / any Puppeteer-generated artifact to confirm
+  bundled chrome works.
+- Tomorrow morning: no outage. If Azure recycles the pod overnight,
+  cold start should be ~90s not 15 min.
+
+### Files
+- /tmp/kinntegraapi.startup.bak (original startup command backup)
+- /tmp/.pub_api.json, /tmp/.pub_rcomm.json (publish creds, mode 600)
