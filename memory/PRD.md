@@ -2756,3 +2756,38 @@ Stop -> Start -> first 200 response on api.kinntegra.co.in: **90 seconds**
 ### Files
 - /tmp/kinntegraapi.startup.bak (original startup command backup)
 - /tmp/.pub_api.json, /tmp/.pub_rcomm.json (publish creds, mode 600)
+
+---
+
+## Session: 2026-11-10 — ROLLBACK of my own cold-start "fix" + Chromium regression RCA
+
+### What I got wrong (own up)
+On 2026-11-03 I removed `apt-get install chromium` and `npm install --force` from the startup command, replacing it with
+`npm install -g node@18.17.1 --force && npm run start`. Cold start dropped to 90s (good). But removing the chromium install
+also removed the shared libraries (libnss3, libgbm, libxkbcommon, libasound, libXcomposite, libXdamage, libXfixes,
+libXrandr, libatk1.0-0, libatk-bridge2.0-0, libcups2, libdrm2, libxkbcommon0, libatspi2.0-0) that Puppeteer's bundled
+Chrome depends on via ldd. Result: login worked but PDF/form generation broke (user reported Download page empty in
+Update Client flow).
+
+### Today's recovery
+1. Reverted startup command to EXACT migration-day original.
+2. Hit a VNETFailure during the first stop/start cycle which triggered 2 back-to-back container recycles
+   (14:39 fail -> 14:42 start -> 14:53 success -> 14:54 second recycle). Each recycle ran the full 10-15 min install
+   chain. Service was intermittently down 14:39-15:05 UTC.
+3. At 15:05 UTC the app container stabilized. Current state:
+     GET / -> 200 in 1.19s
+     POST /api/appuser/authenticateuser -> 200 in 1.10s
+     Chromium 156.0.8078.79 installed per startup log (14:49:58 "Setting up chromium").
+
+### Takeaway
+- Do NOT touch the startup command on kinntegraapi again without first testing in a pre-prod environment. The chromium
+  install is doing double duty (actual chromium + the shared libs that puppeteer needs). Removing it breaks PDFs even
+  though the bundled Chrome is in /home.
+- A safer future fix: install just the lib set once via a Kudu SSH `apt-get install <libs>` + bake into /home somehow,
+  OR switch to a custom Docker image with deps baked in.
+
+### Watchouts recorded
+- publishingPassword was rotated this session (2026-11-03). Any CI/CD needs re-provisioning.
+- SQL + Azure admin passwords were pasted in chat on 2026-11-03 - still should be rotated.
+- SUPERADMIN / Password@123 / PIN 123456 was pasted today - should be rotated along with the hardcoded-super-admin
+  SEC-003 fix.
