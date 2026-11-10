@@ -3,6 +3,14 @@ const mfuConfig = require("../configs/mfu.config");
 const key = process.env.CRYPTO_KEY;
 const paramKey = process.env.CRYPTO_PARAM_KEY;
 
+// SEC-004: fail-fast if crypto secrets are missing. Algorithms (TripleDES/AES-ECB)
+// and MFU shared key are preserved to keep interop and existing ciphertexts valid.
+if (!key || !paramKey) {
+    console.error("[cryptoengine.model] FATAL: CRYPTO_KEY and/or CRYPTO_PARAM_KEY are missing. Refusing to start.");
+    process.exit(1);
+}
+
+
 const CryptoEngine = function () { }
 
 CryptoEngine.Encrypt = (toEncrypt, useHashing) => {

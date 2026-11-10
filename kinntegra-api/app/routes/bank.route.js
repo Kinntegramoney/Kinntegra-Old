@@ -9,7 +9,7 @@ module.exports = app => {
      router.get("/bankbyifsc/:Ifsc",auth, bank.GetBankByIfsc);
      router.post("/savebank",auth, bank.SaveBank);
      router.post("/deletebank",auth, bank.DeleteBank);
-     router.post("/uploadexcel", bank.UploadExcel);
+     router.post("/uploadexcel", auth, bank.UploadExcel);
 
  
      app.use("/api/bank", router);

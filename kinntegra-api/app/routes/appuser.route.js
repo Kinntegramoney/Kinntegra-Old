@@ -6,7 +6,7 @@ module.exports = app => {
 
     router.post("/authenticateuser", appUser.AuthenticateAppUser);
     router.post("/authenticateuserpin", appUser.AuthenticateAppUserPin);
-    router.get("/getuserlist", appUser.GetAppUsers);
+    router.get("/getuserlist", auth, appUser.GetAppUsers);
     router.post("/validateassociate", appUser.AuthenticateAppUserAssociate);
     router.post("/validateemployee", appUser.AuthenticateAppUserEmployee);
     router.post("/validateclient", appUser.AuthenticateAppUserClient);

@@ -20,7 +20,14 @@ export class AppuserService {
   }
 
   GetAppUsers(): Observable<any> {
-    return this.http.get<any>(environment.BASE_API_URL + '/api/appuser/getuserlist');
+    const httpAuthOptions = {
+      headers: new HttpHeaders({
+        'Content-Type': 'application/json',
+        'x-access-token': AppGlobalService.CurrentSession,
+        'X-Timezone-Offset': AppGlobalService.ClientTimeZone.GetTimezoneOffset()
+      })
+    };
+    return this.http.get<any>(environment.BASE_API_URL + '/api/appuser/getuserlist', httpAuthOptions);
   }
 
   ValidateAssociate(inputData: any): Observable<any> {

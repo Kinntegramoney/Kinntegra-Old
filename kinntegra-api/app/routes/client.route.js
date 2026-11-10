@@ -51,8 +51,8 @@ module.exports = app => {
     router.get("/getassociateclientaccountlist/:Id", auth, client.GetAssociateClientAccountList);
     router.get("/getclientaccountassetallocationbyclientaccountid/:Id", auth, client.GetClientAccountAssetAllocationByClientAccountId);
     router.get("/getclientmandatedetailsbyclientaccountid/:Id", auth, client.GetClientMandateDetailsByClientAccountId);
-    router.get("/getclientaccountinfo/:Id", client.GetClientAccountDetails);
-    router.get("/getappuserclientprofiles/:ClientId", client.GetAppUserClientProfiles);
+    router.get("/getclientaccountinfo/:Id", auth, client.GetClientAccountDetails);
+    router.get("/getappuserclientprofiles/:ClientId", auth, client.GetAppUserClientProfiles);
     router.post("/savepreferences", auth, client.SaveClientPreferences);
     router.post("/delete", auth, client.DeleteClient);
     router.get("/gettransactionprofiles/:AssociateId", auth, client.GetClientTransactionProfiles);

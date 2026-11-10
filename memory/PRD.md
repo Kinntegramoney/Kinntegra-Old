@@ -2791,3 +2791,50 @@ Update Client flow).
 - SQL + Azure admin passwords were pasted in chat on 2026-11-03 - still should be rotated.
 - SUPERADMIN / Password@123 / PIN 123456 was pasted today - should be rotated along with the hardcoded-super-admin
   SEC-003 fix.
+
+---
+
+## Session: 2026-11-10 — P0 UI fix (Leads > Accounts) + SEC-004 (safe token/crypto hardening) deployed to live
+
+### Shipped
+1. **Leads > Accounts transaction button colors (P0)**
+   - Root cause: live bundle was checking `IsTranasctionComplteted` (hardcoded 0 in SP) → every pill rendered red.
+     Previous session fixed the Angular template to use `IsLocked` and the `adge-pill` → `badge-pill` typo, built
+     locally, but never pushed to Azure.
+   - Pushed to Azure App Service `kinntegrawebapp` via Kudu VFS PUT:
+       - `main-SUGOVSY4.js` (5.1M) — HTTP 201
+       - `chunk-25RPDXZ4.js`, `chunk-ONTFXFWB.js` — HTTP 204
+       - `index.html` — HTTP 204 (uploaded last so partial state never served)
+   - Verified: www.kinntegra.co.in and kinntegra.co.in both serve `main-SUGOVSY4.js`.
+     Screenshot after login shows pills rendered `rgb(54, 91, 88)` (brand green = unlocked) — none universally red.
+   - Live backup of old `index.html`: `/app/memory/kudu-backups/20261110-webapp/index.html.bak`.
+
+2. **SEC-004 — safe token/crypto hardening (no secret rotation)**
+   - `app/models/authtoken.model.js`
+       - Fail-fast if `TOKEN_KEY` is missing or `< 32` chars.
+       - Pin `algorithm: "HS256"` on all `jwt.sign` calls.
+       - Pin `algorithms: ["HS256"]` on `VerifyMidToken`.
+   - `app/middlewares/auth.js`
+       - Pin `algorithms: ["HS256"]` on `jwt.verify`.
+       - Distinguish `TokenExpiredError` (401 "Session expired...") from tampered/invalid (401 "Invalid session...").
+   - `app/models/cryptoengine.model.js`
+       - Fail-fast if `CRYPTO_KEY` or `CRYPTO_PARAM_KEY` missing.
+       - Algorithms (TripleDES/AES-ECB) and MFU shared key left untouched — changing them would invalidate
+         data-at-rest and break the MFU gateway contract.
+   - Pushed all three files via Kudu, then `az webapp restart --name kinntegraapi`.
+   - Verified on live `api.kinntegra.co.in`:
+       - Valid HS256 token → 200 with data.
+       - Forged `alg=none` token → 401 "Invalid session...".
+       - Garbage token → 401.
+       - Missing token → 403.
+       - End-to-end UI login → PIN → `/leads` populated, zero 4xx/5xx in network tab.
+   - **No key rotation** — all currently-issued tokens remain valid. Per explicit user direction (SEC-002 skipped).
+   - Live backups: `/app/memory/kudu-backups/20261110-api/*.live-bak` (identical to pre-edit local copies).
+
+### Still open
+- Pagination wiring (Leads/Intro/Compr) frontend tables to the already-built `GetClientAccountListPaged` SP.
+- SEC-002 token rotation (deferred — needs off-hours).
+- Azure morning cold starts (blocked on user doing "Replace Deploy" to apply warm-up cron).
+- P2: insert missing nominees (15) and holders (17).
+- P2: `GetClientTransactionSellAllocation` 120s timeout.
+- P2: DMARC `p=none` → `p=quarantine`.
