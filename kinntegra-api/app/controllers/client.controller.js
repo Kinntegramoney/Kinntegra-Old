@@ -6468,6 +6468,74 @@ exports.GetClientAccountListByAssociateId = async (req, res) => {
     }
 };
 
+exports.GetClientAccountListPagedByAssociateId = async (req, res) => {
+    const AssociateId = req.params.Id;
+
+    // Query-string pagination params. Defaults match the SP defaults.
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const pageSize = Math.min(200, Math.max(1, parseInt(req.query.pageSize, 10) || 50));
+    const search = (req.query.search || '').toString().slice(0, 200);
+    const sortByAllowed = new Set(['ClientName', 'AssociateName', 'City', 'AccountCreatedDate']);
+    const sortBy = sortByAllowed.has(req.query.sortBy) ? req.query.sortBy : 'ClientName';
+    const sortDir = (req.query.sortDir === 'desc') ? 'desc' : 'asc';
+
+    // Server-side employee filter (replaces the old client-side `dataList.filter` pass).
+    let employeeIdFilter = 0;
+    if (req.User && req.User.user_role === 'Employee' && req.User.employee_id) {
+        try {
+            employeeIdFilter = parseInt(cryptoEngine.ParamDecrypt(req.User.employee_id, true), 10) || 0;
+        } catch (e) {
+            employeeIdFilter = 0;
+        }
+    }
+
+    var errorMessage = "Error while getting client account data";
+    try {
+        const readRequest = req.app.locals.db.request();
+        readRequest.input("AssociateId", cryptoEngine.ParamDecrypt(AssociateId, true));
+        readRequest.input("Page", page);
+        readRequest.input("PageSize", pageSize);
+        readRequest.input("Search", search);
+        readRequest.input("SortBy", sortBy);
+        readRequest.input("SortDir", sortDir);
+        readRequest.input("EmployeeId", employeeIdFilter);
+
+        const readResult = await readRequest.execute("GetClientAccountListPaged");
+
+        // SP returns two recordsets: [0] = page rows, [1] = [{ TotalCount }]
+        const rows = (readResult.recordsets && readResult.recordsets[0]) || [];
+        const totalRow = (readResult.recordsets && readResult.recordsets[1] && readResult.recordsets[1][0]) || { TotalCount: 0 };
+
+        const data = rows.map(item => {
+            const Id = cryptoEngine.ParamEncrypt(item.Id, true);
+            const ClientAccountId = cryptoEngine.ParamEncrypt(item.Id, true);
+            const ClientId = cryptoEngine.ParamEncrypt(item.ClientId, true);
+            const AccountTypeId = cryptoEngine.ParamEncrypt(item.AccountTypeId, true);
+            const AssociateData = 'Associate Code: ' + process.env.BSE_MEMBER_ID + '' + item.AssociateCode + '<br>Associate ARN: ARN-' + item.ARN + '<br>Associate EUIN: ' + ((item.EUIN != '') ? 'E' + item.EUIN : '');
+            const AccountData = 'UCC: ' + item.UCC + ((item.MFUCAN != '') ? '<br>MFU eCAN: ' + item.MFUCAN : '') + ((item.LBUserId != '') ? '<br>LB User Id: ' + item.LBUserId : '') + '<br>Family Name: ' + item.FamilyName + '<br>Tax Status: ' + item.TaxStatusName;
+            const LastModifiedData = 'Last Modified Date: ' + date.format(item.AccountModifiedDate, 'DD-MM-YYYY');
+            const LeadId = cryptoEngine.ParamEncrypt(item.LeadId, true);
+            const EmployeeId = cryptoEngine.ParamEncrypt(item.EmployeeId, true);
+
+            return { ...item, Id, ClientAccountId, ClientId, AccountTypeId, AssociateData, AccountData, LastModifiedData, LeadId, EmployeeId };
+        });
+
+        res.status(200).send({
+            Status: true,
+            Message: "",
+            Data: data,
+            Page: page,
+            PageSize: pageSize,
+            TotalCount: totalRow.TotalCount || 0
+        });
+    }
+    catch (err) {
+        console.log(err);
+        res.status(500).send(errorMessage);
+    }
+};
+
+
 exports.GetAssociateClientAccountList = async (req, res) => {
     const AssociateId = req.params.Id;
 

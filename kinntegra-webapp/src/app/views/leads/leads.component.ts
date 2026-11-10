@@ -47,6 +47,13 @@ export class LeadsComponent implements OnInit {
   objLeadsComprehensiveAll: any = [];
   objLeadsAccount: any = [];
   objLeadsAccountAll: any = [];
+  // Accounts tab server-side pagination state
+  accountsPage: number = 1;
+  accountsPageSize: number = 10;
+  accountsTotal: number = 0;
+  accountsSortBy: string = 'ClientName';
+  accountsSortDir: string = 'asc';
+  accountsSearchDebounceHandle: any = null;
   objSearchKeyword: string = '';
   activeTab: number = 1;
   AssociateId: any;
@@ -144,30 +151,45 @@ export class LeadsComponent implements OnInit {
   }
 
   getLeadsAccount() {
-    this.clientService.GetClientAccountListByAssociateId(this.AssociateId).pipe(
-      map((result: any) => {
-        if (result.Status) {
-          return result.Data.map((item: any) => {
-            let name = item.FirstAccountHolderName.toUpperCase().trim();
-            let nameArray = name.split(' ');
-
-            let firstInitial = nameArray[0].charAt(0);
-            let lastInitial = '';
-            if (nameArray.length > 1) {
-              lastInitial = nameArray[nameArray.length - 1].charAt(0);
-            }
-
-            const ClientInitials = `${firstInitial}${lastInitial}`;
-            const ClientName = item.AccountHolderName + ((item.NomineeName != '') ? ' | Nom: ' + item.NomineeName : '') + ((item.GaurdianName != '') ? ' | GD: ' + item.GaurdianName : '');
-            return { ...item, ClientInitials, ClientName };
-          });
-        }
-        return [];
-      })
-    ).subscribe((modifiedData) => {
-      this.objLeadsAccount = modifiedData;
-      this.objLeadsAccountAll = modifiedData;
+    this.clientService.GetClientAccountListByAssociateIdPaged(
+      this.AssociateId,
+      this.accountsPage,
+      this.accountsPageSize,
+      this.objSearchKeyword || '',
+      this.accountsSortBy,
+      this.accountsSortDir
+    ).subscribe((result: any) => {
+      if (result && result.Status) {
+        const mapped = (result.Data || []).map((item: any) => {
+          let name = (item.FirstAccountHolderName || '').toUpperCase().trim();
+          let nameArray = name.split(' ');
+          let firstInitial = nameArray[0] ? nameArray[0].charAt(0) : '';
+          let lastInitial = '';
+          if (nameArray.length > 1) {
+            lastInitial = nameArray[nameArray.length - 1].charAt(0);
+          }
+          const ClientInitials = `${firstInitial}${lastInitial}`;
+          const ClientName = item.AccountHolderName + ((item.NomineeName != '') ? ' | Nom: ' + item.NomineeName : '') + ((item.GaurdianName != '') ? ' | GD: ' + item.GaurdianName : '');
+          return { ...item, ClientInitials, ClientName };
+        });
+        this.objLeadsAccount = mapped;
+        this.objLeadsAccountAll = mapped;
+        this.accountsTotal = result.TotalCount || 0;
+      } else {
+        this.objLeadsAccount = [];
+        this.objLeadsAccountAll = [];
+        this.accountsTotal = 0;
+      }
     });
+  }
+
+  // Called by ngx-datatable (externalPaging) when the user changes page.
+  onAccountsPage(event: any): void {
+    // ngx-datatable emits { count, pageSize, limit, offset } (0-based offset).
+    const nextPage = (event && typeof event.offset === 'number') ? (event.offset + 1) : 1;
+    if (nextPage === this.accountsPage) return;
+    this.accountsPage = nextPage;
+    this.getLeadsAccount();
   }
 
   onEditLead(row: any) {
@@ -366,15 +388,14 @@ export class LeadsComponent implements OnInit {
         this.objLeadsComprehensive = [...filterResult3];
         break;
       case 4:
-        let filterResult4 = this.objLeadsAccountAll;
-
-        filterResult4 = filterResult4.filter((res: any) => {
-          return res.ClientName.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.AssociateName.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            res.City.toLowerCase().match(this.objSearchKeyword.toLowerCase().trim()) ||
-            date.format(new Date(res.AccountCreatedDate), 'DD-MM-YYYY').toLowerCase().match(this.objSearchKeyword.toLowerCase().trim());
-        });
-        this.objLeadsAccount = [...filterResult4];
+        // Server-side search for Accounts: debounce then refetch page 1.
+        if (this.accountsSearchDebounceHandle) {
+          clearTimeout(this.accountsSearchDebounceHandle);
+        }
+        this.accountsSearchDebounceHandle = setTimeout(() => {
+          this.accountsPage = 1;
+          this.getLeadsAccount();
+        }, 300);
         break;
     }
   }

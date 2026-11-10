@@ -47,6 +47,7 @@ module.exports = app => {
     router.post("/saveapprovedclientaccount", auth, client.SaveApprovedClientAccount);
     router.post("/saveclientaccountupload", auth, client.SaveClientAccountUploadDocument);
     router.get("/getclientaccountlistbyassociateid/:Id", auth, client.GetClientAccountListByAssociateId);
+    router.get("/getclientaccountlistpagedbyassociateid/:Id", auth, client.GetClientAccountListPagedByAssociateId);
     router.get("/getassociateclientaccountlist/:Id", auth, client.GetAssociateClientAccountList);
     router.get("/getclientaccountassetallocationbyclientaccountid/:Id", auth, client.GetClientAccountAssetAllocationByClientAccountId);
     router.get("/getclientmandatedetailsbyclientaccountid/:Id", auth, client.GetClientMandateDetailsByClientAccountId);

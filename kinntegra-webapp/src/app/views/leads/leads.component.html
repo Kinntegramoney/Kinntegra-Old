@@ -322,7 +322,9 @@
                             <div>
                                 <ngx-datatable #accountTable class="material" [rows]="objLeadsAccount"
                                     [columnMode]="ColumnMode.force" [rowHeight]="'auto'" [footerHeight]="50"
-                                    [headerHeight]="50" [limit]="10" [scrollbarH]="true">
+                                    [headerHeight]="50" [limit]="accountsPageSize" [scrollbarH]="true"
+                                    [externalPaging]="true" [count]="accountsTotal" [offset]="accountsPage - 1"
+                                    (page)="onAccountsPage($event)">
                                     <ngx-datatable-column name="ClientName" [width]="300" [sortable]="true"
                                         prop="ClientName">
                                         <ng-template ngx-datatable-header-template let-column="column">Client
@@ -386,7 +388,7 @@
                                             <div style="display: inline-flex; gap:3px;">
                                                 <span style="width: 70px;">Proceed to:</span>
                                                 <a class="table-link ico5" (click)="onProceedAccountDataGathering(row)">
-                                                    <span class="badge badge-danger badge-pill">Data Gathering
+                                                    <span class="badge badge-primary badge-pill">Data Gathering
                                                         <i class="icon-right-arrow"></i>
                                                     </span>
                                                 </a>
@@ -395,11 +397,20 @@
                                                 </div>
                                                 <a class="table-link ico5" (click)="onProceedTransaction(row)">
                                                     <span class="badge badge-danger adge-pill"
-                                                        *ngIf="row.IsTranasctionComplteted == false">Transaction
+                                                        *ngIf="row.IsLocked == true"
+                                                        [ngbTooltip]="'Account is locked (non-transactable)'"
+                                                        tooltipClass="custom-tooltip"
+                                                        placement="left"
+                                                        triggers="hover"
+                                                        container="body">Transaction
+                                                        <i class="icon-right-arrow"></i>
+                                                    </span>
+                                                    <span class="badge badge-primary adge-pill"
+                                                        *ngIf="row.IsLocked != true && row.IsTranasctionComplteted == false">Transaction
                                                         <i class="icon-right-arrow"></i>
                                                     </span>
                                                     <span class="badge badge-success adge-pill"
-                                                        *ngIf="row.IsTranasctionComplteted == true">Transaction
+                                                        *ngIf="row.IsLocked != true && row.IsTranasctionComplteted == true">Transaction
                                                         <i class="icon-right-arrow"></i>
                                                     </span>
                                                 </a>

@@ -541,6 +541,25 @@ export class ClientService {
     return this.http.get<any>(environment.BASE_API_URL + '/api/client/getclientaccountlistbyassociateid/' + encodeURIComponent(associateid), httpAuthOptions);
   }
 
+  GetClientAccountListByAssociateIdPaged(associateid: any, page: number, pageSize: number, search: string = '', sortBy: string = 'ClientName', sortDir: string = 'asc'): Observable<any> {
+    const httpAuthOptions = {
+      headers: new HttpHeaders({
+        'Content-Type': 'application/json',
+        'x-access-token': AppGlobalService.CurrentSession,
+        'X-Timezone-Offset': AppGlobalService.ClientTimeZone.GetTimezoneOffset()
+      }),
+      params: {
+        page: String(page),
+        pageSize: String(pageSize),
+        search: search || '',
+        sortBy: sortBy || 'ClientName',
+        sortDir: sortDir || 'asc'
+      }
+    };
+
+    return this.http.get<any>(environment.BASE_API_URL + '/api/client/getclientaccountlistpagedbyassociateid/' + encodeURIComponent(associateid), httpAuthOptions);
+  }
+
   GetAssociateClientAccountList(associateid: any): Observable<any> {
     const httpAuthOptions = {
       headers: new HttpHeaders({
