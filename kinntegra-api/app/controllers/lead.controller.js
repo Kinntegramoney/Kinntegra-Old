@@ -346,3 +346,143 @@ exports.DeleteLead = async (req, res) => {
         res.status(500).send(errorMessage);
     }
 };
+
+// ---------------------------------------------------------------------------
+// SERVER-SIDE PAGED ENDPOINTS for Leads / Introduction / Comprehensive tabs
+//
+// Strategy:
+//   - Original SPs (GetLeads / GetLeadsIntroduction / GetLeadsComprehensive) return
+//     the entire result set in one call. Changing the SPs on live SQL during
+//     business hours is risky, so we keep them and cache the raw recordset per
+//     (user_id, sp) for a short TTL. Each paged request serves a slice from
+//     the cache: filter (role/search) -> sort -> paginate -> encrypt only the
+//     slice (ParamEncrypt is the hot path when millions of rows are in play).
+//   - Non-breaking: old endpoints (/leadlist, /leadintroductionlist,
+//     /leadcomprehensivelist) are untouched. New paged ones live next to them
+//     and the Angular UI can migrate independently.
+// ---------------------------------------------------------------------------
+
+const LEAD_CACHE_TTL_MS = 60 * 1000; // 60s per-user cache
+const leadCache = new Map(); // key: `${userId}:${spKey}` -> { at, rows }
+
+function cacheKey(userId, spKey) { return userId + ":" + spKey; }
+
+async function fetchLeadRows(req, spName, cacheName, userId) {
+    const k = cacheKey(userId, cacheName);
+    const hit = leadCache.get(k);
+    const now = Date.now();
+    if (hit && (now - hit.at) < LEAD_CACHE_TTL_MS) {
+        return hit.rows;
+    }
+    const readRequest = req.app.locals.db.request();
+    readRequest.input("AppUserId", userId);
+    const readResult = await readRequest.execute(spName);
+    const rows = readResult.recordset || [];
+    leadCache.set(k, { at: now, rows });
+    return rows;
+}
+
+function sliceAndEncryptLeadRows(rows, req, page, pageSize, search, sortBy, sortDir) {
+    // Role filter (employee sees only their own)
+    let filtered = rows;
+    if (req.User && req.User.user_role === 'Employee' && req.User.employee_id) {
+        const empId = String(req.User.employee_id).toLowerCase();
+        filtered = filtered.filter((r) => {
+            // EmployeeId in the SP output is the raw int, but after old mapping it was encrypted.
+            // We encrypt on demand below, so compare raw int -> encrypted equivalent.
+            try {
+                const encEmp = cryptoEngine.ParamEncrypt(r.EmployeeId, true);
+                return encEmp && encEmp.toLowerCase() === empId;
+            } catch (e) { return false; }
+        });
+    }
+    // Search (case-insensitive, matches name / associate / city / family)
+    if (search) {
+        const q = search.toLowerCase();
+        filtered = filtered.filter((r) =>
+            (r.FirstName && r.FirstName.toLowerCase().includes(q)) ||
+            (r.LastName && r.LastName.toLowerCase().includes(q)) ||
+            (r.FamilyName && r.FamilyName.toLowerCase().includes(q)) ||
+            (r.AssociateName && r.AssociateName.toLowerCase().includes(q)) ||
+            (r.City && r.City.toLowerCase().includes(q))
+        );
+    }
+    // Sort
+    const dir = sortDir === 'desc' ? -1 : 1;
+    const key = sortBy || 'LeadDate';
+    filtered = filtered.slice().sort((a, b) => {
+        const av = a[key]; const bv = b[key];
+        if (av == null && bv == null) return 0;
+        if (av == null) return 1 * dir;
+        if (bv == null) return -1 * dir;
+        if (av < bv) return -1 * dir;
+        if (av > bv) return 1 * dir;
+        return 0;
+    });
+
+    const total = filtered.length;
+    const start = (page - 1) * pageSize;
+    const slice = filtered.slice(start, start + pageSize);
+
+    const data = slice.map((item) => {
+        const Id = cryptoEngine.ParamEncrypt(item.Id, true);
+        const ClientId = cryptoEngine.ParamEncrypt(item.ClientId, true);
+        const AssociateId = cryptoEngine.ParamEncrypt(item.AssociateId, true);
+        const GenderId = cryptoEngine.ParamEncrypt(item.GenderId, true);
+        const CountryId = cryptoEngine.ParamEncrypt(item.CountryId, true);
+        const StateId = cryptoEngine.ParamEncrypt(item.StateId, true);
+        const EmployeeId = cryptoEngine.ParamEncrypt(item.EmployeeId, true);
+        const AssociateData = 'Associate Code: ' + process.env.BSE_MEMBER_ID + '' + item.AssociateCode + '<br>Associate ARN: ARN-' + item.ARN + '<br>Associate EUIN: ' + ((item.EUIN != '') ? 'E' + item.EUIN : '');
+        return { ...item, Id, ClientId, AssociateId, GenderId, CountryId, StateId, EmployeeId, AssociateData };
+    });
+
+    return { data, total };
+}
+
+function parsePagingParams(req) {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const pageSize = Math.min(200, Math.max(1, parseInt(req.query.pageSize, 10) || 10));
+    const search = (req.query.search || '').toString().slice(0, 200);
+    const sortBy = (req.query.sortBy || '').toString().slice(0, 40);
+    const sortDir = (req.query.sortDir === 'desc') ? 'desc' : 'asc';
+    return { page, pageSize, search, sortBy, sortDir };
+}
+
+exports.GetLeadListPaged = async (req, res) => {
+    const UserId = cryptoEngine.ParamDecrypt(req.User.user_id, true);
+    const { page, pageSize, search, sortBy, sortDir } = parsePagingParams(req);
+    try {
+        const rows = await fetchLeadRows(req, "GetLeads", "GetLeads", UserId);
+        const { data, total } = sliceAndEncryptLeadRows(rows, req, page, pageSize, search, sortBy || 'LeadDate', sortDir);
+        res.status(200).send({ Status: true, Message: "", Data: data, Page: page, PageSize: pageSize, TotalCount: total });
+    } catch (err) {
+        console.log("[GetLeadListPaged]", err && err.message ? err.message : err);
+        res.status(500).send('Error while fetching lead list...');
+    }
+};
+
+exports.GetLeadIntroductionListPaged = async (req, res) => {
+    const UserId = cryptoEngine.ParamDecrypt(req.User.user_id, true);
+    const { page, pageSize, search, sortBy, sortDir } = parsePagingParams(req);
+    try {
+        const rows = await fetchLeadRows(req, "GetLeadsIntroduction", "GetLeadsIntroduction", UserId);
+        const { data, total } = sliceAndEncryptLeadRows(rows, req, page, pageSize, search, sortBy || 'LeadDate', sortDir);
+        res.status(200).send({ Status: true, Message: "", Data: data, Page: page, PageSize: pageSize, TotalCount: total });
+    } catch (err) {
+        console.log("[GetLeadIntroductionListPaged]", err && err.message ? err.message : err);
+        res.status(500).send('Error while fetching client introduction list...');
+    }
+};
+
+exports.GetLeadComprehensiveListPaged = async (req, res) => {
+    const UserId = cryptoEngine.ParamDecrypt(req.User.user_id, true);
+    const { page, pageSize, search, sortBy, sortDir } = parsePagingParams(req);
+    try {
+        const rows = await fetchLeadRows(req, "GetLeadsComprehensive", "GetLeadsComprehensive", UserId);
+        const { data, total } = sliceAndEncryptLeadRows(rows, req, page, pageSize, search, sortBy || 'LeadDate', sortDir);
+        res.status(200).send({ Status: true, Message: "", Data: data, Page: page, PageSize: pageSize, TotalCount: total });
+    } catch (err) {
+        console.log("[GetLeadComprehensiveListPaged]", err && err.message ? err.message : err);
+        res.status(500).send('Error while fetching comprehensive client list...');
+    }
+};

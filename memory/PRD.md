@@ -2838,3 +2838,63 @@ Update Client flow).
 - P2: insert missing nominees (15) and holders (17).
 - P2: `GetClientTransactionSellAllocation` 120s timeout.
 - P2: DMARC `p=none` → `p=quarantine`.
+
+---
+
+## Session: 2026-11-10 (cont.) — Server-side pagination wired for Leads / Intro / Comprehensive tabs
+
+### Shipped (live)
+- **Backend (kinntegraapi)** — additive, zero breaking changes:
+  - New endpoints: `GET /api/lead/leadlist/paged`, `GET /api/lead/leadintroductionlist/paged`,
+    `GET /api/lead/leadcomprehensivelist/paged`
+  - Query params: `page`, `pageSize` (max 200), `search`, `sortBy`, `sortDir`
+  - Response: `{Status, Data, Page, PageSize, TotalCount}`
+  - Per-user 60s in-memory TTL cache around the raw SP output (`GetLeads`,
+    `GetLeadsIntroduction`, `GetLeadsComprehensive`) in `lead.controller.js`.
+    First call: ~1s (SP execution). Cached calls: ~13ms.
+  - ParamEncrypt only applied to the page slice (not the whole recordset).
+  - Role filter (`Employee`) now runs server-side.
+  - Old GET endpoints retained for backward compat.
+- **Frontend (kinntegrawebapp)**:
+  - `lead.service.ts` — added `GetLeadListPaged`, `GetLeadIntroductionListPaged`,
+    `GetLeadComprehensiveListPaged`.
+  - `leads.component.ts` — added per-tab paging state
+    (`leadsPage/leadsTotal`, `introPage/introTotal`, `compPage/compTotal`).
+    `onLeadsPage`, `onIntroPage`, `onCompPage` handlers wired to ngx-datatable
+    `(page)` event. `searchClientRecord()` now debounces (300ms) and refetches
+    page 1 for all 4 tabs.
+  - `leads.component.html` — `[externalPaging]="true"`, `[count]`, `[offset]`,
+    `(page)` added to `#leadTable`, `#introTable`, `#comprehensiveTable`.
+  - Built via `ng build --configuration=production` → `main-HKEZ2H7G.js`.
+  - Uploaded `main-HKEZ2H7G.js` + `index.html` to Azure via Kudu (styles /
+    polyfills / chunks unchanged, no re-upload needed).
+
+### Verification
+- Live curls against `api.kinntegra.co.in`:
+    - `leadlist/paged?page=1&pageSize=3` → HTTP 200, TotalCount=16.
+    - `leadintroductionlist/paged` → HTTP 200, TotalCount=111.
+    - `leadcomprehensivelist/paged` → HTTP 200, TotalCount=0.
+    - Old `leadlist` → HTTP 200, 16 rows (unchanged).
+- E2E screenshot flow on `www.kinntegra.co.in`:
+    - Login → PIN → /leads lands on Leads tab, paged endpoint called, 0 errors.
+    - Click Introduction, Comprehensive Analysis, Accounts — all paged endpoints
+      invoked, no 4xx/5xx in network tab.
+
+### Backups
+- `/app/memory/kudu-backups/20261110-api/lead.controller.js.live-bak`
+- `/app/memory/kudu-backups/20261110-api/lead.route.js.live-bak`
+- `/app/memory/kudu-backups/20261110-webapp-v2/index.html.bak`
+
+### Operational note during this deploy
+- After pushing the API files and calling `az webapp restart`, the warmup probe
+  tripped the 290s-cold-start pattern documented earlier. Container recovered
+  on its own; prod was briefly unreachable 04:16:40–04:22:54 UTC. This is the
+  same cold-start pattern the warmup cron (committed, pending Replace Deploy)
+  is designed to prevent.
+
+### Still open
+- **Cold-start warm-up cron** — pending Replace Deploy by user to activate.
+- **SEC-002 TOKEN_KEY rotation** — deferred to off-hours.
+- P2: insert 15 nominees + 17 holders.
+- P2: `GetClientTransactionSellAllocation` 120s timeout.
+- P2: DMARC `p=none` → `p=quarantine`.

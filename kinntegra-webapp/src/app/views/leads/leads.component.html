@@ -14,7 +14,9 @@
                             <div>
                                 <ngx-datatable #leadTable class="material" [rows]="objLeads"
                                     [columnMode]="ColumnMode.force" [rowHeight]="'auto'" [footerHeight]="50"
-                                    [headerHeight]="50" [limit]="10" [scrollbarH]="true">
+                                    [headerHeight]="50" [limit]="leadsPageSize" [scrollbarH]="true"
+                                    [externalPaging]="true" [count]="leadsTotal" [offset]="leadsPage - 1"
+                                    (page)="onLeadsPage($event)">
                                     <ngx-datatable-column name="ClientName" [width]="300" [sortable]="true"
                                         prop="ClientName">
                                         <ng-template ngx-datatable-header-template let-column="column">Family
@@ -102,7 +104,9 @@
                             <div>
                                 <ngx-datatable #introTable class="material" [rows]="objLeadsIntroduction"
                                     [columnMode]="ColumnMode.force" [rowHeight]="'auto'" [footerHeight]="50"
-                                    [headerHeight]="50" [limit]="10" [scrollbarH]="true">
+                                    [headerHeight]="50" [limit]="introPageSize" [scrollbarH]="true"
+                                    [externalPaging]="true" [count]="introTotal" [offset]="introPage - 1"
+                                    (page)="onIntroPage($event)">
                                     <ngx-datatable-column name="ClientName" [width]="300" [sortable]="true"
                                         prop="ClientName">
                                         <ng-template ngx-datatable-header-template let-column="column">Client
@@ -210,7 +214,9 @@
                             <div *ngIf="false">
                                 <ngx-datatable #comprehensiveTable class="material" [rows]="objLeadsComprehensive"
                                     [columnMode]="ColumnMode.force" [rowHeight]="'auto'" [footerHeight]="50"
-                                    [headerHeight]="50" [limit]="10" [scrollbarH]="true">
+                                    [headerHeight]="50" [limit]="compPageSize" [scrollbarH]="true"
+                                    [externalPaging]="true" [count]="compTotal" [offset]="compPage - 1"
+                                    (page)="onCompPage($event)">
                                     <ngx-datatable-column name="ClientName" [width]="300" [sortable]="true"
                                         prop="ClientName">
                                         <ng-template ngx-datatable-header-template let-column="column">Client

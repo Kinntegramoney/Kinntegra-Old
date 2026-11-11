@@ -73,6 +73,43 @@ export class LeadService {
     return this.http.get<any>(environment.BASE_API_URL + '/api/lead/leadaccountlist', httpAuthOptions);
   }
 
+  GetLeadListPaged(page: number, pageSize: number, search: string, sortBy: string, sortDir: string): Observable<any> {
+    const httpAuthOptions = {
+      headers: new HttpHeaders({
+        'Content-Type': 'application/json',
+        'x-access-token': AppGlobalService.CurrentSession,
+        'X-Timezone-Offset': AppGlobalService.ClientTimeZone.GetTimezoneOffset()
+      })
+    };
+    const qs = `?page=${page}&pageSize=${pageSize}&search=${encodeURIComponent(search || '')}&sortBy=${encodeURIComponent(sortBy || '')}&sortDir=${sortDir || 'asc'}`;
+    return this.http.get<any>(environment.BASE_API_URL + '/api/lead/leadlist/paged' + qs, httpAuthOptions);
+  }
+
+  GetLeadIntroductionListPaged(page: number, pageSize: number, search: string, sortBy: string, sortDir: string): Observable<any> {
+    const httpAuthOptions = {
+      headers: new HttpHeaders({
+        'Content-Type': 'application/json',
+        'x-access-token': AppGlobalService.CurrentSession,
+        'X-Timezone-Offset': AppGlobalService.ClientTimeZone.GetTimezoneOffset()
+      })
+    };
+    const qs = `?page=${page}&pageSize=${pageSize}&search=${encodeURIComponent(search || '')}&sortBy=${encodeURIComponent(sortBy || '')}&sortDir=${sortDir || 'asc'}`;
+    return this.http.get<any>(environment.BASE_API_URL + '/api/lead/leadintroductionlist/paged' + qs, httpAuthOptions);
+  }
+
+  GetLeadComprehensiveListPaged(page: number, pageSize: number, search: string, sortBy: string, sortDir: string): Observable<any> {
+    const httpAuthOptions = {
+      headers: new HttpHeaders({
+        'Content-Type': 'application/json',
+        'x-access-token': AppGlobalService.CurrentSession,
+        'X-Timezone-Offset': AppGlobalService.ClientTimeZone.GetTimezoneOffset()
+      })
+    };
+    const qs = `?page=${page}&pageSize=${pageSize}&search=${encodeURIComponent(search || '')}&sortBy=${encodeURIComponent(sortBy || '')}&sortDir=${sortDir || 'asc'}`;
+    return this.http.get<any>(environment.BASE_API_URL + '/api/lead/leadcomprehensivelist/paged' + qs, httpAuthOptions);
+  }
+
+
   GetLeadById(id: any): Observable<any> {
     const httpAuthOptions = {
       headers: new HttpHeaders({
