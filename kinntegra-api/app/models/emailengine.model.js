@@ -180,6 +180,10 @@ EmailEngine.SendRestPasswordEmailLink = (emailTo, Device, Browser, IpAddress, Re
 EmailEngine.SendClientSelfVerification = (emailTo, clientName, link) => {
     var templatePath = path.join(__dirname.replace("models", ""), "templates", "emailers", "emailclientselfverificationtemplate.html");
     fileSystem.readFile(templatePath, 'utf8', function (err, htmlData) {
+        if (err) {
+            console.error(`[SendClientSelfVerification] template read error for ${emailTo}:`, err.message);
+            return;
+        }
         var emailContent = htmlData.replaceAll("[ClientName]", clientName)
             .replaceAll("[Link]", link);
 
@@ -192,9 +196,10 @@ EmailEngine.SendClientSelfVerification = (emailTo, clientName, link) => {
 
         transporter.sendMail(mailData, (err, result) => {
             if (err) {
+                console.error(`[SendClientSelfVerification] sendMail error for ${emailTo}:`, err.message, err.code || '', err.response || '');
                 return err;
             }
-
+            console.log(`[SendClientSelfVerification] sent to ${emailTo} messageId=${result.messageId} accepted=${(result.accepted||[]).length} rejected=${(result.rejected||[]).length}`);
             return { Message: "Mail sent", MessageId: result.messageId };
         });
     });

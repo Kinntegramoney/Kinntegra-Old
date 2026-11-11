@@ -394,7 +394,12 @@
                                             <div style="display: inline-flex; gap:3px;">
                                                 <span style="width: 70px;">Proceed to:</span>
                                                 <a class="table-link ico5" (click)="onProceedAccountDataGathering(row)">
-                                                    <span class="badge badge-primary bbadge-pill">Data Gathering
+                                                    <span class="badge badge-danger badge-pill"
+                                                        [ngbTooltip]="'Data gathering not completed'"
+                                                        tooltipClass="custom-tooltip"
+                                                        placement="left"
+                                                        triggers="hover"
+                                                        container="body">Data Gathering
                                                         <i class="icon-right-arrow"></i>
                                                     </span>
                                                 </a>

@@ -396,16 +396,30 @@ function sliceAndEncryptLeadRows(rows, req, page, pageSize, search, sortBy, sort
             } catch (e) { return false; }
         });
     }
-    // Search (case-insensitive, matches name / associate / city / family)
+    // Search (case-insensitive, matches name / associate / city / family / date)
     if (search) {
         const q = search.toLowerCase();
-        filtered = filtered.filter((r) =>
-            (r.FirstName && r.FirstName.toLowerCase().includes(q)) ||
-            (r.LastName && r.LastName.toLowerCase().includes(q)) ||
-            (r.FamilyName && r.FamilyName.toLowerCase().includes(q)) ||
-            (r.AssociateName && r.AssociateName.toLowerCase().includes(q)) ||
-            (r.City && r.City.toLowerCase().includes(q))
-        );
+        filtered = filtered.filter((r) => {
+            if (r.FirstName && r.FirstName.toLowerCase().includes(q)) return true;
+            if (r.LastName && r.LastName.toLowerCase().includes(q)) return true;
+            if (r.FamilyName && r.FamilyName.toLowerCase().includes(q)) return true;
+            if (r.AssociateName && r.AssociateName.toLowerCase().includes(q)) return true;
+            if (r.City && r.City.toLowerCase().includes(q)) return true;
+            // Date search in DD-MM-YYYY (matches the UI display format).
+            if (r.LeadDate) {
+                try {
+                    const d = new Date(r.LeadDate);
+                    if (!isNaN(d.getTime())) {
+                        const dd = String(d.getDate()).padStart(2, '0');
+                        const mm = String(d.getMonth() + 1).padStart(2, '0');
+                        const yyyy = d.getFullYear();
+                        const dateStr = `${dd}-${mm}-${yyyy}`;
+                        if (dateStr.indexOf(q) !== -1) return true;
+                    }
+                } catch (e) { /* ignore */ }
+            }
+            return false;
+        });
     }
     // Sort
     const dir = sortDir === 'desc' ? -1 : 1;

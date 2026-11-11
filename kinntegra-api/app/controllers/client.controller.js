@@ -2513,9 +2513,15 @@ exports.SaveClientAccountMandate = async (req, res) => {
             const readRequest = req.app.locals.db.request();
             readRequest.input("ClientId", cryptoEngine.ParamDecrypt(ClientId, true));
             const readResult = await readRequest.execute("GetClientAccountFirstHolder");
+            // Historical filter was `x.IsLocked == true`, which assumed new holders
+            // land as locked. Live data today has new holders with IsLocked=false, so
+            // the filter silently dropped every recipient (observed on Oswald Francis
+            // Nazareth family, 11-Nov-2026). On Mode=verify the admin has explicitly
+            // asked to notify the client, so every first-holder with an email gets it.
             if (readResult.recordset.length > 0) {
-                accountHolderList = readResult.recordset.filter(x => x.IsLocked == true);
+                accountHolderList = readResult.recordset.filter(x => x.Email);
             }
+            console.log(`[SaveClientAccountMandate] verify ClientId=${cryptoEngine.ParamDecrypt(ClientId, true)} firstHolders=${readResult.recordset.length} toEmail=${accountHolderList.length}`);
 
             for (let i = 0; i < accountHolderList.length; i++) {
                 let AppUserId = await appUserController.CreateAppUser(req, res, '414E2B5048745659672B513D', accountHolderList[i].PANCardNumber, accountHolderList[i].DateOfBirth, '414E2B5048745659672B513D', '414E2B5048745659672B513D', ClientId, cryptoEngine.ParamEncrypt(accountHolderList[i].Id, true));
