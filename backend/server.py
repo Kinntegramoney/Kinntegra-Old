@@ -23,6 +23,11 @@ from starlette.background import BackgroundTask  # noqa: E402
 import kinn_crypto as crypto  # noqa: E402
 
 NODE_API = os.environ.get("NODE_API_URL", "http://127.0.0.1:8080")
+# When set to "1"/"true", the catch-all reverse proxy to the local Node process is
+# disabled. This is the right configuration for the DEPLOYED FastAPI service, which
+# is Emergent-hosted and has no Node sidecar — proxying would loop back through the
+# platform's edge nginx fronting the same app.
+DISABLE_NODE_PROXY = os.environ.get("DISABLE_NODE_PROXY", "").strip().lower() in {"1", "true", "yes"}
 TOKEN_KEY = os.environ["TOKEN_KEY"]
 WEBHOOK_CRON_SECRET = os.environ.get("WEBHOOK_CRON_SECRET", "")
 WARMUP_URLS = [
@@ -274,6 +279,18 @@ def v2_health():
     return {"status": "ok"}
 
 
+# Platform readiness probe — must respond fast and never fall through to the
+# catch-all proxy. Defined BEFORE the catch-all so FastAPI routes it exclusively.
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/health")
+def api_health():
+    return {"status": "ok"}
+
+
 # --------------------------------------------------------------------------- #
 # Cron warm-up: hits the live Azure App Service(s) so any overnight recycle
 # finishes warming before the first user arrives. Scheduled via
@@ -313,6 +330,10 @@ async def cron_warmup(request: Request):
     methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"],
 )
 async def proxy(path: str, request: Request):
+    # In deployed mode there is no Node sidecar — refuse rather than loop back
+    # through the platform's edge nginx.
+    if DISABLE_NODE_PROXY:
+        raise HTTPException(status_code=404, detail="Not Found")
     url = f"{NODE_API}/{path}"
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
     headers["host"] = "127.0.0.1:8080"
