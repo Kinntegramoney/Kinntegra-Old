@@ -14,62 +14,62 @@ const appPool = require("../models/db.model");
 const benchmarkdataController = require('../controllers/benchmarkdata.controller');
 
 exports.ProcessMandateStatus = async (req, res) => {
-    var bseMandateId = '';
-    try {
-        const readRequest = req.app.locals.db.request();
-        const readResult = await readRequest.execute("GetClientAccountMandateBSEStatusProcess");
-        if (readResult.recordset.length > 0) {
-            let dataList = readResult.recordset;
+    // Ack 202 immediately so Azure Front Door / Logic App 120s HTTP cap
+    // doesn't abort the job while BSE mandate status checks loop through
+    // every active mandate (routinely > 120s). Errors still land in
+    // AppSchedulerLog.
+    try { if (!res.headersSent) res.status(202).send({ Status: true, Message: 'Accepted — ProcessMandateStatus running in background', Data: null }); } catch (_) {}
+    setImmediate(async () => {
+        var bseMandateId = '';
+        try {
+            const readRequest = req.app.locals.db.request();
+            const readResult = await readRequest.execute("GetClientAccountMandateBSEStatusProcess");
+            if (readResult.recordset.length > 0) {
+                let dataList = readResult.recordset;
 
-            for (let i = 0; i < dataList.length; i++) {
-                let data = {
-                    Id: cryptoEngine.ParamEncrypt(dataList[i].Id, true),
-                    ClientAccountId: cryptoEngine.ParamEncrypt(dataList[i].ClientAccountId, true),
-                    UCC: dataList[i].UCC,
-                    FromDate: date.format(dataList[i].StartDate, 'DD/MM/YYYY'),
-                    BSEMandateId: dataList[i].BSEMandateId,
-                    ToDate: date.format(new Date(), 'DD/MM/YYYY')
-                };
+                for (let i = 0; i < dataList.length; i++) {
+                    let data = {
+                        Id: cryptoEngine.ParamEncrypt(dataList[i].Id, true),
+                        ClientAccountId: cryptoEngine.ParamEncrypt(dataList[i].ClientAccountId, true),
+                        UCC: dataList[i].UCC,
+                        FromDate: date.format(dataList[i].StartDate, 'DD/MM/YYYY'),
+                        BSEMandateId: dataList[i].BSEMandateId,
+                        ToDate: date.format(new Date(), 'DD/MM/YYYY')
+                    };
 
-                bseMandateId = dataList[i].BSEMandateId;
+                    bseMandateId = dataList[i].BSEMandateId;
 
-                try {
-                    var bseResult = await bseService.GetMandateStatus(req, res, data);
+                    try {
+                        var bseResult = await bseService.GetMandateStatus(req, res, data);
 
-                    await transactionController.ProcessApprovedMandateSIP(req, res, bseMandateId, bseResult.Message.toUpperCase());
-                }
-                catch (err) {
-                    console.log(err);
+                        await transactionController.ProcessApprovedMandateSIP(req, res, bseMandateId, bseResult.Message.toUpperCase());
+                    }
+                    catch (err) {
+                        console.log(err);
+                    }
                 }
             }
+
+            await saveAppSchedulerLog({
+                ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                ProcessName: 'ProcessMandateStatus',
+                ProcessMessage: 'Schedule run successfully: ProcessMandateStatus',
+                ErrorDescription: ''
+            });
         }
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessMandateStatus',
-            ProcessMessage: 'Schedule run successfully: ProcessMandateStatus',
-            ErrorDescription: ''
+        catch (err) {
+            console.log(err);
+            console.log('Error while running schedule: ProcessMandateStatus | ' + bseMandateId);
+            try {
+                await saveAppSchedulerLog({
+                    ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                    ProcessName: 'ProcessMandateStatus',
+                    ProcessMessage: 'Error while running schedule: ProcessMandateStatus | ' + bseMandateId,
+                    ErrorDescription: (err && err.message) ? err.message : String(err)
+                });
+            } catch (_) {}
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessMandateStatus", Data: null });
-    }
-    catch (err) {
-        console.log(err);
-        console.log('Error while running schedule: ProcessMandateStatus | ' + bseMandateId);
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessMandateStatus',
-            ProcessMessage: 'Error while running schedule: ProcessMandateStatus | ' + bseMandateId,
-            ErrorDescription: err
-        }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: ProcessMandateStatus | ' + bseMandateId);
-    }
+    });
 };
 
 exports.ProcessMFUCANStatus = async (req, res) => {
@@ -441,35 +441,34 @@ exports.ProcessKarvy311 = async (req, res) => {
 };
 
 exports.ProcessAmfiNav = async (req, res) => {
-    try {
-        var result = await feedController.ProcessAmfiNav(req, res);
+    // Ack 202 immediately so Azure Front Door / Logic App 120s HTTP cap
+    // doesn't abort the job. ProcessAmfiNav iterates ~thousands of AMFI codes
+    // and routinely runs well past 120s. Errors still land in AppSchedulerLog.
+    try { if (!res.headersSent) res.status(202).send({ Status: true, Message: 'Accepted — ProcessAmfiNav running in background', Data: null }); } catch (_) {}
+    setImmediate(async () => {
+        try {
+            var result = await feedController.ProcessAmfiNav(req, res);
 
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessAmfiNav',
-            ProcessMessage: 'Schedule run successfully: ProcessAmfiNav',
-            ErrorDescription: ''
+            await saveAppSchedulerLog({
+                ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                ProcessName: 'ProcessAmfiNav',
+                ProcessMessage: 'Schedule run successfully: ProcessAmfiNav',
+                ErrorDescription: ''
+            });
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessAmfiNav", Data: result });
-    }
-    catch (err) {
-        console.log(err);
-        console.log('Error while running schedule: ProcessAmfiNav');
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessAmfiNav',
-            ProcessMessage: 'Error while running schedule: ProcessAmfiNav',
-            ErrorDescription: err
+        catch (err) {
+            console.log(err);
+            console.log('Error while running schedule: ProcessAmfiNav');
+            try {
+                await saveAppSchedulerLog({
+                    ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                    ProcessName: 'ProcessAmfiNav',
+                    ProcessMessage: 'Error while running schedule: ProcessAmfiNav',
+                    ErrorDescription: (err && err.message) ? err.message : String(err)
+                });
+            } catch (_) {}
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: ProcessAmfiNav');
-    }
+    });
 };
 
 // exports.ProcessCamsWbr22 = async (req, res) => {
@@ -518,63 +517,63 @@ exports.ProcessKarvy203 = async (req, res) => {
 };
 
 exports.ProcessChildOrderDetails = async (req, res) => {
-    var SIPRegistrationId = '';
-    try {
-        var orderDate = luxon.DateTime.now().setZone('Asia/Kolkata');
+    // Ack 202 immediately so Azure Front Door / Logic App 120s HTTP cap
+    // doesn't abort the job while BSE child-order details are fetched for
+    // every active SIP registration (routinely > 120s). Errors still land
+    // in AppSchedulerLog.
+    try { if (!res.headersSent) res.status(202).send({ Status: true, Message: 'Accepted — ProcessChildOrderDetails running in background', Data: null }); } catch (_) {}
+    setImmediate(async () => {
+        var SIPRegistrationId = '';
+        try {
+            var orderDate = luxon.DateTime.now().setZone('Asia/Kolkata');
 
-        const readRequest = req.app.locals.db.request();
-        const readResult = await readRequest.execute("GetActiveSIPRegistration");
-        if (readResult.recordset.length > 0) {
-            let dataList = readResult.recordset;
+            const readRequest = req.app.locals.db.request();
+            const readResult = await readRequest.execute("GetActiveSIPRegistration");
+            if (readResult.recordset.length > 0) {
+                let dataList = readResult.recordset;
 
-            for (let i = 0; i < dataList.length; i++) {
-                let data = {
-                    ClientAccountId: cryptoEngine.ParamEncrypt(dataList[i].ClientAccountId, true),
-                    UCC: dataList[i].UCC,
-                    OrderDate: orderDate.toFormat('dd LLL yyyy'),
-                    SIPRegistrationId: dataList[i].BSEOrderId,
-                    BSESchemeId: cryptoEngine.ParamEncrypt(dataList[i].BSESchemeId, true),
-                    ISIN: dataList[i].ISIN,
-                    RecordDate: orderDate
-                };
+                for (let i = 0; i < dataList.length; i++) {
+                    let data = {
+                        ClientAccountId: cryptoEngine.ParamEncrypt(dataList[i].ClientAccountId, true),
+                        UCC: dataList[i].UCC,
+                        OrderDate: orderDate.toFormat('dd LLL yyyy'),
+                        SIPRegistrationId: dataList[i].BSEOrderId,
+                        BSESchemeId: cryptoEngine.ParamEncrypt(dataList[i].BSESchemeId, true),
+                        ISIN: dataList[i].ISIN,
+                        RecordDate: orderDate
+                    };
 
-                SIPRegistrationId = dataList[i].BSEOrderId;
+                    SIPRegistrationId = dataList[i].BSEOrderId;
 
-                try {
-                    var bseResult = await bseService.GetChildOrderDetails(data);
-                }
-                catch (err) {
-                    console.log(err);
+                    try {
+                        var bseResult = await bseService.GetChildOrderDetails(data);
+                    }
+                    catch (err) {
+                        console.log(err);
+                    }
                 }
             }
+
+            await saveAppSchedulerLog({
+                ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                ProcessName: 'ProcessChildOrderDetails',
+                ProcessMessage: 'Schedule run successfully: ProcessChildOrderDetails',
+                ErrorDescription: ''
+            });
         }
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessChildOrderDetails',
-            ProcessMessage: 'Schedule run successfully: ProcessChildOrderDetails',
-            ErrorDescription: ''
+        catch (err) {
+            console.log(err);
+            console.log('Error while running schedule: ProcessChildOrderDetails | ' + SIPRegistrationId);
+            try {
+                await saveAppSchedulerLog({
+                    ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                    ProcessName: 'ProcessChildOrderDetails',
+                    ProcessMessage: 'Error while running schedule: ProcessChildOrderDetails | ' + SIPRegistrationId,
+                    ErrorDescription: (err && err.message) ? err.message : String(err)
+                });
+            } catch (_) {}
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessChildOrderDetails", Data: null });
-    }
-    catch (err) {
-        console.log(err);
-        console.log('Error while running schedule: ProcessChildOrderDetails | ' + SIPRegistrationId);
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessChildOrderDetails',
-            ProcessMessage: 'Error while running schedule: ProcessChildOrderDetails | ' + SIPRegistrationId,
-            ErrorDescription: err
-        }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: ProcessChildOrderDetails | ' + SIPRegistrationId);
-    }
+    });
 };
 
 exports.ProcessKarvy307 = async (req, res) => {
@@ -591,35 +590,29 @@ exports.ProcessKarvy307 = async (req, res) => {
 };
 
 exports.ProcessCamsWbr2 = async (req, res) => {
-    try {
-        var result = await feedController.ProcessCamsWbr2(req, res);
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessCamsWbr2',
-            ProcessMessage: 'Schedule run successfully: ProcessCamsWbr2',
-            ErrorDescription: ''
+    // Ack 202 immediately so Azure Front Door (240s cap) doesn't abort the
+    // retrying job. After a successful WBR2 ingest, auto-run the BSE
+    // allotment reconciler (ApplyChanges=1) so any new CAMS folios that
+    // CAMS tagged to the wrong UCC get repaired within the same nightly
+    // flow — never more than a day of drift.
+    try { if (!res.headersSent) res.status(202).send({ Status: true, Message: 'Accepted — ProcessCamsWbr2 running with retry', Data: null }); } catch (_) {}
+    setImmediate(async () => {
+        const result = await runFeedWithRetry('ProcessCamsWbr2', feedController.ProcessCamsWbr2, req, res, {
+            onSuccess: async (summary, innerReq) => {
+                // Only reconcile when we actually ingested CAMS rows. If the
+                // run was a "no email" no-op, skip the reconciler to keep
+                // AppSchedulerLog clean.
+                if (!summary || summary.EmailFound !== true || summary.Processed !== true) {
+                    console.log('[ProcessCamsWbr2] onSuccess: no rows ingested, skipping BSE reconciler');
+                    return;
+                }
+                await runPostWbr2BseReconciler(innerReq);
+            }
+        });
+        if (!result.ok) {
+            console.log(`Error while running schedule: ProcessCamsWbr2 (after ${result.attempts} attempts): ${result.error}`);
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessCamsWbr2", Data: null });
-    }
-    catch (err) {
-        console.log(err);
-        console.log('Error while running schedule: ProcessCamsWbr2');
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessCamsWbr2',
-            ProcessMessage: 'Error while running schedule: ProcessCamsWbr2',
-            ErrorDescription: err
-        }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: ProcessCamsWbr2');
-    }
+    });
 };
 
 exports.ProcessCamsWbr2Manual = async (req, res) => {
@@ -657,61 +650,60 @@ exports.ProcessCamsWbr2Manual = async (req, res) => {
 };
 
 exports.ProcessOrderStatus = async (req, res) => {
-    var BSEOrderId = '';
-    try {
-        var toDate = luxon.DateTime.now().setZone('Asia/Kolkata');
+    // Ack 202 immediately so Azure Front Door / Logic App 120s HTTP cap
+    // doesn't abort the job while BSE order statuses are fetched for every
+    // in-process order (routinely > 120s). Errors still land in AppSchedulerLog.
+    try { if (!res.headersSent) res.status(202).send({ Status: true, Message: 'Accepted — ProcessOrderStatus running in background', Data: null }); } catch (_) {}
+    setImmediate(async () => {
+        var BSEOrderId = '';
+        try {
+            var toDate = luxon.DateTime.now().setZone('Asia/Kolkata');
 
-        const readRequest = req.app.locals.db.request();
-        const readResult = await readRequest.execute("GetClientTransactionAllocationInProcessOrder");
-        if (readResult.recordset.length > 0) {
-            let dataList = readResult.recordset;
+            const readRequest = req.app.locals.db.request();
+            const readResult = await readRequest.execute("GetClientTransactionAllocationInProcessOrder");
+            if (readResult.recordset.length > 0) {
+                let dataList = readResult.recordset;
 
-            for (let i = 0; i < dataList.length; i++) {
-                let data = {
-                    UCC: dataList[i].UCC,
-                    FromDate: date.format(dataList[i].TransactionDate, 'DD/MM/YYYY'),
-                    BSEOrderId: dataList[i].BSEOrderId,
-                    ToDate: toDate.toFormat('dd/MM/yyyy'),
-                    TransactionType: dataList[i].TransactionType
-                };
+                for (let i = 0; i < dataList.length; i++) {
+                    let data = {
+                        UCC: dataList[i].UCC,
+                        FromDate: date.format(dataList[i].TransactionDate, 'DD/MM/YYYY'),
+                        BSEOrderId: dataList[i].BSEOrderId,
+                        ToDate: toDate.toFormat('dd/MM/yyyy'),
+                        TransactionType: dataList[i].TransactionType
+                    };
 
-                BSEOrderId = dataList[i].BSEOrderId;
+                    BSEOrderId = dataList[i].BSEOrderId;
 
-                try {
-                    var bseResult = await bseService.GetOrderStatus(data);
-                }
-                catch (err) {
-                    console.log(err);
+                    try {
+                        var bseResult = await bseService.GetOrderStatus(data);
+                    }
+                    catch (err) {
+                        console.log(err);
+                    }
                 }
             }
+
+            await saveAppSchedulerLog({
+                ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                ProcessName: 'ProcessOrderStatus',
+                ProcessMessage: 'Schedule run successfully: ProcessOrderStatus',
+                ErrorDescription: ''
+            });
         }
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessOrderStatus',
-            ProcessMessage: 'Schedule run successfully: ProcessOrderStatus',
-            ErrorDescription: ''
+        catch (err) {
+            console.log(err);
+            console.log('Error while running schedule: ProcessOrderStatus | ' + BSEOrderId);
+            try {
+                await saveAppSchedulerLog({
+                    ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                    ProcessName: 'ProcessOrderStatus',
+                    ProcessMessage: 'Error while running schedule: ProcessOrderStatus | ' + BSEOrderId,
+                    ErrorDescription: (err && err.message) ? err.message : String(err)
+                });
+            } catch (_) {}
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessOrderStatus", Data: null });
-    }
-    catch (err) {
-        console.log(err);
-        console.log('Error while running schedule: ProcessOrderStatus | ' + BSEOrderId);
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessOrderStatus',
-            ProcessMessage: 'Error while running schedule: ProcessOrderStatus | ' + BSEOrderId,
-            ErrorDescription: err
-        }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: ProcessOrderStatus | ' + BSEOrderId);
-    }
+    });
 };
 
 exports.ProcessCamsWbr2A = async (req, res) => {
@@ -1088,6 +1080,39 @@ async function saveAppSchedulerLog(record) {
 };
 
 /**
+ * runPostWbr2BseReconciler — invokes the dbo.ReconcileFeedTransactionUccFolioFromBSE
+ * stored procedure in APPLY mode (ApplyChanges=1) right after a successful
+ * CAMS WBR2 ingest. The SP uses FeedBSEOrderStatus.ClientCode as source of
+ * truth for folio→UCC and only auto-corrects when both the current and
+ * proposed UCCs belong to the same ClientId. Safe to run daily — it is a
+ * no-op when there is nothing to reconcile. Added 2026-02 to stop CAMS from
+ * silently overwriting correct BSE-allotted UCCs the next morning.
+ */
+async function runPostWbr2BseReconciler(req) {
+    const istNow = () => luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd');
+    console.log(`[PostWbr2BseReconciler] start | ${new Date().toISOString()}`);
+
+    const pool = await appPool.connect();
+    const request = pool.request();
+    request.input('ApplyChanges', msSql.Bit, 1);
+    const result = await request.execute('[dbo].[ReconcileFeedTransactionUccFolioFromBSE]');
+
+    const rowsAffected = Array.isArray(result.rowsAffected)
+        ? result.rowsAffected.reduce((a, b) => a + (b || 0), 0)
+        : 0;
+    const summaryRows = (result.recordset || []).length;
+
+    console.log(`[PostWbr2BseReconciler] done | rowsAffected=${rowsAffected} | summaryRows=${summaryRows}`);
+
+    await saveAppSchedulerLog({
+        ProcessDate: istNow(),
+        ProcessName: 'PostWbr2BseReconciler',
+        ProcessMessage: `BSE allotment reconciler ran: rowsAffected=${rowsAffected}, summaryRows=${summaryRows}`,
+        ErrorDescription: ''
+    });
+}
+
+/**
  * runFeedWithRetry — wraps a feed job with up to `attempts` retries using
  * exponential backoff. Logs every intermediate failure to AppSchedulerLog
  * (as a soft retry note) and emails info@kinntegra.co.in only when all
@@ -1102,6 +1127,7 @@ async function runFeedWithRetry(processName, feedFn, req, res, options) {
     const attempts = options.attempts || 3;
     const backoffMs = options.backoffMs || [30000, 60000, 120000]; // 30s, 60s, 120s
     const alertTo = options.alertTo || 'info@kinntegra.co.in';
+    const onSuccess = options.onSuccess; // optional hook, called with summary
     const istNow = () => luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd');
 
     let lastError = null;
@@ -1109,16 +1135,53 @@ async function runFeedWithRetry(processName, feedFn, req, res, options) {
     for (let attempt = 1; attempt <= attempts; attempt++) {
         try {
             console.log(`[${processName}] attempt ${attempt}/${attempts} at ${new Date().toISOString()}`);
-            await feedFn(req, res);
+            const summary = await feedFn(req, res);
+
+            // Build an honest success message that reflects what actually happened.
+            // The hardened Process* functions return {Processed, EmailFound, RecordCount, Reason?}.
+            // Older/other feeds return undefined — treat as success.
+            let msg;
+            if (summary && typeof summary === 'object') {
+                if (summary.EmailFound === false) {
+                    msg = `${processName}: no new source email in INBOX (nothing to ingest)`;
+                } else if (summary.Processed === true) {
+                    msg = `Schedule run successfully: ${processName} (rows=${summary.RecordCount || 0}${attempt > 1 ? `, recovered on attempt ${attempt}/${attempts}` : ''})`;
+                } else {
+                    msg = `Schedule run successfully: ${processName}${attempt > 1 ? ` (recovered on attempt ${attempt}/${attempts})` : ''}`;
+                }
+            } else {
+                msg = attempt === 1
+                    ? `Schedule run successfully: ${processName}`
+                    : `Schedule run successfully: ${processName} (recovered on attempt ${attempt}/${attempts})`;
+            }
+
             await saveAppSchedulerLog({
                 ProcessDate: istNow(),
                 ProcessName: processName,
-                ProcessMessage: attempt === 1
-                    ? `Schedule run successfully: ${processName}`
-                    : `Schedule run successfully: ${processName} (recovered on attempt ${attempt}/${attempts})`,
+                ProcessMessage: msg,
                 ErrorDescription: ''
             });
-            return { ok: true, attempts: attempt };
+
+            // Fire post-success hook (e.g. BSE reconciler after WBR2). Hook errors
+            // are logged but never affect the primary run status.
+            if (onSuccess) {
+                try {
+                    await onSuccess(summary, req);
+                } catch (hookErr) {
+                    const hookMsg = (hookErr && hookErr.message) ? hookErr.message : String(hookErr);
+                    console.log(`[${processName}] onSuccess hook failed:`, hookMsg);
+                    try {
+                        await saveAppSchedulerLog({
+                            ProcessDate: istNow(),
+                            ProcessName: processName,
+                            ProcessMessage: `${processName}: post-success hook failed`,
+                            ErrorDescription: hookMsg
+                        });
+                    } catch (_) {}
+                }
+            }
+
+            return { ok: true, attempts: attempt, summary };
         }
         catch (err) {
             lastError = err;

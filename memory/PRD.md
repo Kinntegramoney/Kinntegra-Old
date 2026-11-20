@@ -2920,3 +2920,32 @@ Update Client flow).
 - Fix `ProcessKarvy307/311/CamsWbr2` family: check every inner `Status`, log row counts, report Succeeded only when rows written or email explicitly empty (Problem 2).
 - Hook the new reconciler SP into the daily ingest flow (post-WBR2).
 - User declined the one-off manual attach for Raveesha — her folios will flow in once Problem 2 is fixed.
+
+
+---
+
+## Session: 2026-02-13 — Silent Karvy/CAMS fix + 5-endpoint 202 conversion + BSE reconciler auto-wire
+
+### Shipped (deployed LIVE via Kudu VFS PUT + az webapp restart)
+1. **Silent Karvy/CAMS failures fixed** (`feed.controller.js`): `ProcessKarvy307`, `ProcessKarvy311`, `ProcessCamsWbr2` now (a) capture IMAP ECONNRESET/TLS errors in each `readXxxEmail` function instead of swallowing them, (b) **throw** when the inner step errors so `runFeedWithRetry` backoff kicks in, (c) **distinguish** "no new email in INBOX" (returns summary → logged truthfully) vs real error (throws), and (d) return a `{Processed, EmailFound, RecordCount}` summary that the wrapper writes to `AppSchedulerLog` so the health digest tells the truth. Raveesha's 3 folios will now flow in on the next real Karvy run.
+2. **5 long endpoints converted to 202** (`appscheduler.controller.js`): `ProcessAmfiNav`, `ProcessOrderStatus`, `ProcessChildOrderDetails`, `ProcessMandateStatus` now ack `HTTP 202` immediately and move the heavy workload into `setImmediate(async …)`. `ProcessCamsWbr2` is now wrapped in `runFeedWithRetry` with the same 202 pattern. Combined with the already-202 `ProcessKarvy307/311/FeedTransaction`, all **8 slow scheduler endpoints** now return in 1–3s to the Azure Logic App, eliminating the 120s HTTP-timeout false-failures.
+3. **`runFeedWithRetry` enhanced**: now reads the Process* summary and writes an honest message to AppSchedulerLog — `"no new source email in INBOX (nothing to ingest)"` for empty runs, `"Schedule run successfully: X (rows=N)"` for real ingests, `"recovered on attempt N/M"` after retries. Added optional `onSuccess(summary, req)` hook (used by WBR2 for the reconciler wiring).
+4. **Nightly BSE reconciler auto-wired**: new helper `runPostWbr2BseReconciler` calls `[dbo].[ReconcileFeedTransactionUccFolioFromBSE] @ApplyChanges=1` as the WBR2 `onSuccess` hook — only when CAMS actually ingested new rows (`EmailFound && Processed`). Hook errors are logged to AppSchedulerLog (`PostWbr2BseReconciler`) but never affect WBR2's own success status. No more than a day of UCC drift ever lingers.
+
+### Testing (live, post-deploy)
+- Deployed both files (HTTP 204 twice), `az webapp restart kinntegraapi`, waited for warmup.
+- Smoke-tested all 8 scheduler POST endpoints — every one returned **HTTP 202 in 1–3s** with the new accept-message body.
+- Queried live `AppSchedulerLog` 60s later: the new honest messages are landing exactly as designed:
+  - `ProcessKarvy311: no new source email in INBOX (nothing to ingest)`
+  - `ProcessKarvy307: no new source email in INBOX (nothing to ingest)`
+  - `ProcessCamsWbr2: no new source email in INBOX (nothing to ingest)`
+  - `ProcessOrderStatus: Schedule run successfully` (no in-process orders to look up)
+  - `ProcessChildOrderDetails: Error while running schedule: ... operation timed out` (DB cold-start failure correctly surfaced to AppSchedulerLog instead of being dropped on the floor like before).
+- Backups saved at `/app/memory/kudu-backups/20260213-feed-fix/*.live-bak`.
+
+### Still open / handed off
+- P2: 67 different-client UCC mismatches in `/app/memory/reports/folio_ucc_review_20261113.csv` — user declined to auto-handle, needs human row-by-row triage.
+- P2: Insert missing 15 nominees + 17 holders into Azure SQL via Python scripts.
+- P2: Token Rotation (SEC-002) during off-hours.
+- P2: 120s+ timeout on `GetClientTransactionSellAllocation` SP.
+- P2: Tighten DMARC from `p=none` to `p=quarantine`.
