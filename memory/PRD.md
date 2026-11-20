@@ -2898,3 +2898,25 @@ Update Client flow).
 - P2: insert 15 nominees + 17 holders.
 - P2: `GetClientTransactionSellAllocation` 120s timeout.
 - P2: DMARC `p=none` → `p=quarantine`.
+
+---
+
+## Session: 2026-11-20 — Systemic UCC-folio reconciliation + warmup cron + feed health diagnosis
+
+### Shipped
+1. **Folio 477246/79 (Rohini) repair**: ran `UpdateFeedTransactionUccFolioFolioTransfer` to move the folio from UCC 97 → 11. Updated FeedTransactionUccFolio, FeedDailyHolding (40 rows), FeedTransaction (12 rows). Verified.
+2. **Systemic SP `dbo.ReconcileFeedTransactionUccFolioFromBSE`** created on live. Uses `FeedBSEOrderStatus.ClientCode` as source of truth for folio→UCC and cascades through `UpdateFeedTransactionUccFolioFolioTransfer`. Safe guard: only auto-corrects when both current UCC and proposed UCC belong to the same ClientId.
+3. **One-shot backfill**: ran SP → corrected **71 same-client folio UCC mismatches** across the whole book.
+4. **67 different-client mismatches** saved for manual review at `/app/memory/reports/folio_ucc_review_20261113.csv` (NOT auto-corrected; needs human triage).
+5. **Platform warmup cron** deployed (Emergent-hosted FastAPI). `.emergent/crons.yml` hits `/api/cron/warmup-kinntegra` every 15 min → pings `api.kinntegra.co.in` + `kinntegra.co.in` to kill the morning cold start.
+6. Added `/health`, `/api/health`, `/api/v2/health` to FastAPI; gated the Node reverse-proxy catch-all with env `DISABLE_NODE_PROXY=1` so the deployed container can't loop on readiness probes.
+
+### Feed health diagnosis (not yet fixed, approved for next session)
+- **Problem 1 — 120s Logic App HTTP timeout** on long endpoints (`amfiindianav`, `orderstatus`, `childorder`, `mandatestatus`, `feedtransaction`). Azure Consumption Logic Apps HTTP action caps at 120s; Node keeps processing after the Logic App marks the run Failed. Not data loss; digest is misled.
+- **Problem 2 — silent handler failures** in `ProcessKarvy307`, `ProcessKarvy311`, `ProcessCamsWbr2` (`feed.controller.js`). Each handler returns success even when `readXxxEmail().Status == false` or any inner step fails. AppSchedulerLog logs "Succeeded" and Logic App reports Succeeded; DB gets zero rows. Confirmed for Raveesha Narayana Mulki PAN AWQPM5192F — her 3 folios (91017019456, 91054309284, 3109311642) are in today's W0M5279.dbf + W0T2995.dbf under ARN-145633 but not ingested.
+
+### Still open (approved for next session)
+- Convert 5 long endpoints to 202-fire-and-forget (Problem 1).
+- Fix `ProcessKarvy307/311/CamsWbr2` family: check every inner `Status`, log row counts, report Succeeded only when rows written or email explicitly empty (Problem 2).
+- Hook the new reconciler SP into the daily ingest flow (post-WBR2).
+- User declined the one-off manual attach for Raveesha — her folios will flow in once Problem 2 is fixed.
