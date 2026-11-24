@@ -1,0 +1,37 @@
+{
+  "etag": "\"0500f568-0000-0200-0000-69b9353a0000\"",
+  "extendedLocation": null,
+  "id": "/subscriptions/e4ee900b-624b-4cb8-a737-25a033fc4d02/resourceGroups/DefaultResourceGroup-null/providers/microsoft.insights/components/kinntegraapiprd",
+  "identity": null,
+  "kind": "web",
+  "location": "centralindia",
+  "managedBy": null,
+  "name": "kinntegraapiprd",
+  "plan": null,
+  "properties": {
+    "AppId": "a47f2b6d-b094-4b84-89fc-06bae997b746",
+    "ApplicationId": "kinntegraapiprd",
+    "Application_Type": "web",
+    "ConnectionString": "InstrumentationKey=05772325-5e4e-43ec-8992-bb493079a419;IngestionEndpoint=https://centralindia-0.in.applicationinsights.azure.com/;LiveEndpoint=https://centralindia.livediagnostics.monitor.azure.com/;ApplicationId=a47f2b6d-b094-4b84-89fc-06bae997b746",
+    "CreationDate": "2026-03-17T11:04:26.2083248+00:00",
+    "Flow_Type": "Redfield",
+    "IngestionMode": "LogAnalytics",
+    "InstrumentationKey": "05772325-5e4e-43ec-8992-bb493079a419",
+    "Name": "kinntegraapiprd",
+    "Request_Source": "IbizaWebAppExtensionCreate",
+    "RetentionInDays": 90,
+    "SamplingPercentage": null,
+    "TenantId": "e4ee900b-624b-4cb8-a737-25a033fc4d02",
+    "Ver": "v2",
+    "WorkspaceResourceId": "/subscriptions/e4ee900b-624b-4cb8-a737-25a033fc4d02/resourceGroups/DefaultResourceGroup-CID/providers/Microsoft.OperationalInsights/workspaces/DefaultWorkspace-e4ee900b-624b-4cb8-a737-25a033fc4d02-CID",
+    "provisioningState": "Succeeded",
+    "publicNetworkAccessForIngestion": "Enabled",
+    "publicNetworkAccessForQuery": "Enabled"
+  },
+  "resourceGroup": "DefaultResourceGroup-null",
+  "sku": null,
+  "tags": {
+    "Name": "Kinntegra API PRD"
+  },
+  "type": "microsoft.insights/components"
+}
