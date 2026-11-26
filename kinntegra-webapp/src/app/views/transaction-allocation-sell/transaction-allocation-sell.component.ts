@@ -312,11 +312,48 @@ export class TransactionAllocationSellComponent implements OnInit, OnChanges {
 
                 const IsNavDateDiffer = (currentNavDate < currentDate);
 
-                // CUSTOM-PARTIAL-SELLBY-2026-02: Sell By starts blank on Step 3 Custom Partial; user typing/checkbox decides Units or Amount.
-                // Custom-All keeps the existing 'Units'/'Amount' default.
-                const SellByDisplay = (transactionPortfolioItem.CustomSellType != 'A')
-                  ? ''
-                  : ((a.CalculationType == 'U' || Math.abs((a.SellUnits || 0) - (a.ExitFreeUnits || 0)) < 0.001) ? 'Units' : 'Amount');
+                // CUSTOM-SELL-2026-02: On load, every non-Partial Custom option
+                // (A = All, E = Exit Free, T = Tax Free, L = Exit Free Long Term)
+                // is a unit-based sale — the system has already computed the exact
+                // unit quantity per row (AvailableUnits for A; ExitFree/TaxFree/
+                // LongTerm units for E/T/L). Force SellBy='U' and the "Sell By"
+                // badge to 'Units' so the UI matches reality. Without this, rows
+                // with partial exit-load/tax windows (e.g. Rajesh Narayan
+                // Salgaonker's holdings, UCCs KBS0000154-156) fall through to
+                // CalculationType-based heuristics and mislabel as 'Amount' with
+                // wrong Total Units. For 'A', also override per-row SellUnits/
+                // SellAmount to the "sell everything" values — mirroring what the
+                // interactive 'All' checkbox does in onAllocationSelectAllChanged.
+                const CST = transactionPortfolioItem.CustomSellType;
+                if (CST == 'A') {
+                  return {
+                    ...a,
+                    SellUnits: a.AvailableUnits,
+                    SellAmount: a.CurrentAmount,
+                    SellBy: 'U',
+                    SellByDisplay: 'Units',
+                    IsSelected,
+                    FormattedNavDate,
+                    IsNavDateDiffer
+                  };
+                }
+                if (CST == 'E' || CST == 'T' || CST == 'L') {
+                  // Backend already set SellUnits/SellAmount for the eligible
+                  // tranche. Only label the badge; don't overwrite the numbers.
+                  const hasSellUnits = (a.SellUnits || 0) > 0;
+                  return {
+                    ...a,
+                    SellBy: hasSellUnits ? 'U' : '',
+                    SellByDisplay: hasSellUnits ? 'Units' : '',
+                    IsSelected,
+                    FormattedNavDate,
+                    IsNavDateDiffer
+                  };
+                }
+
+                // CUSTOM-PARTIAL-SELLBY-2026-02: Sell By starts blank on Step 3
+                // Custom Partial; user typing/checkbox decides Units or Amount.
+                const SellByDisplay = '';
 
                 return { ...a, IsSelected, FormattedNavDate, IsNavDateDiffer, SellByDisplay };
               });
