@@ -2949,3 +2949,29 @@ Update Client flow).
 - P2: Token Rotation (SEC-002) during off-hours.
 - P2: 120s+ timeout on `GetClientTransactionSellAllocation` SP.
 - P2: Tighten DMARC from `p=none` to `p=quarantine`.
+
+## 2026-11-26 — Rajesh Salgaonkar MV investigation + feed replay kit
+
+### Investigation (read-only, Azure SQL)
+- Rajesh (UCC KBS0000154): CAMS `FeedDailyHolding` shows 1,113.47 units / ₹53,672.51 MV; portal `FeedTransactions` has only 1,055.12 units / ₹44,077.96 — gap 58 units, ₹9,594.
+- Last captured portal purchase = 2026-09-15 across every scheme. Missing SIPs Oct 15 + Nov 15 2026 (approx) in TEOG, K104, PAVAP, G207, 118EFRG; 360 ONE + BOI already match CAMS exactly.
+- Root cause in `AppSchedulerLog`: CAMS WBR-2 `Error while saving feed transaction record...` on **2026-10-28, 10-29, 10-30, 11-07, 11-15**. KFin 307/311/203 also had dark days — see kit. Daily-holding (WBR-10) kept flowing, which is why CAMS units are current but transaction history isn't.
+- **Second finding — display bug confirmed**, parked by user (fix on hold, not deployed):
+  `transaction.controller.js` line 9405 (`GetClientTransactionAllocationSell`) refreshes `AvailableUnits` from CAMS `FeedDailyHolding` but keeps `CurrentAmount` / `SellAmount` from the stale `ClientTransactionAllocation` snapshot. Hence units show 38.87 Kotak but value shows ₹8,460 (= 31.387 × NAV, not 38.87 × NAV). Impacts every client whose CAMS holding diverges from portal txns. User chose to let the feed replay reconcile both naturally rather than ship a display-layer patch now.
+
+### Feed replay kit — `/app/memory/cost-investigation/20260226-feed-replay-kit/`
+- `EMAIL_TO_CAMS.txt` — resend WBR-2 for every business day **01 Oct 2026 → today**. ARN-145633, feeds@kinntegra.co.in baked in.
+- `EMAIL_TO_KFIN.txt` — resend 307 + 311 + 203 same window. Also flagged the Karvy 203 ZIP-password rotation (`Wrong password : MFSD310_WBCUM21248914_*`) for them to confirm.
+- `README.md` — step-by-step (mark unread → POST `/api/appscheduler/camswbr2` / `/karvy307` / `/karvy311` 5 min apart → validate via AppSchedulerLog and the Rajesh query). Idempotent on `UniqueRefNo`.
+- `MISSING_FEED_DAYS.md` — explicit dates + Rajesh impact table.
+
+### Status
+- Both resend emails ready to forward — no placeholders left.
+- No data change / deploy made in this session.
+- When CAMS/KFin send files: mark unread in `feeds@kinntegra.co.in`, trigger scheduler endpoints, watch `AppSchedulerLog`. BSE reconciler auto-fires after each successful WBR-2 ingest.
+- Post-replay expected: Rajesh KBS0000154 MV **₹44,078 → ~₹53,672**; sell-page value mismatch also resolves (since `ClientTransactionAllocation` snapshot is recomputed when the sell allocation is re-saved).
+
+### Still open / handed off (unchanged + new)
+- P0 (waiting-external): CAMS/KFin resend for 01 Oct 2026 → today; replay + validation.
+- P1 (parked by user): Display-layer patch on `transaction.controller.js:9405` for the `AvailableUnits` / `CurrentAmount` source mismatch. Revive only if the feed replay does not fully resolve customer-facing values.
+- P2 unchanged: 67-row folio_ucc_review CSV, missing nominees/holders, TOKEN_KEY rotation, `GetClientTransactionSellAllocation` SP timeout, DMARC hardening.
