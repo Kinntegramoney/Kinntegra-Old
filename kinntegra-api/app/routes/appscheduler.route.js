@@ -25,6 +25,10 @@ module.exports = app => {
     router.post("/flexiswp", appScheduler.ProcessFlexiSWP);
     router.post("/tradestatus", appScheduler.ProcessTradeStatus);
     router.get("/camswbr2Manual/:RequestId", appScheduler.ProcessCamsWbr2Manual);
+    router.get("/camswbr9Manual/:RequestId", appScheduler.ProcessCamsWbr9Manual);
+    router.get("/karvy307Manual/:RequestId", appScheduler.ProcessKarvy307Manual);
+    router.get("/karvy311Manual/:RequestId", appScheduler.ProcessKarvy311Manual);
+    router.get("/karvy203Manual/:RequestId", appScheduler.ProcessKarvy203Manual);
     router.post("/buy", appScheduler.ProcessBuySchedule);
     router.post("/amfiindianav", appScheduler.ProcessAmfiIndiaNav);
     router.post("/changebsepassword", appScheduler.ProcessChangeBSEPassword);

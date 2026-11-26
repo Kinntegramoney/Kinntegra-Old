@@ -320,24 +320,254 @@ exports.ProcessCamsWbr2Manual = async (req, res, requestId) => {
     var recordDate = luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd');
     var recordSession = CommonFunction.GetUniqueId();
     var fileName = CommonFunction.GetUniqueId() + '.zip';
+    const summary = { Processed: false, EmailFound: false, RecordCount: 0, RequestId: requestId };
 
-    console.log(`ProcessCamsWbr2: Step Read Email | ${new Date()} | Start`);
+    console.log(`ProcessCamsWbr2Manual[${requestId}]: Step Read Email | ${new Date()} | Start`);
     var camsWbr2EmailResult = await readCamsWbr2EmailManual(recordDate, recordSession, requestId);
-    console.log(`ProcessCamsWbr2: Step Read Email | ${new Date()} | End`);
+    console.log(`ProcessCamsWbr2Manual[${requestId}]: Step Read Email | ${new Date()} | End | Status=${camsWbr2EmailResult.Status}`);
 
-    if (camsWbr2EmailResult.Status == true) {
-        console.log(`ProcessCamsWbr2: Step Read File | ${new Date()} | Start`);
-        var readCamsWbr2FileResult = await readCamsWbr2FileManual(fileName, camsWbr2EmailResult.Link, recordDate, recordSession);
-        console.log(`ProcessCamsWbr2: Step Read File | ${new Date()} | End`);
-
-        // console.log(`ProcessCamsWbr2: Step 1 | ${new Date()} | Start`);
-        // var updateCamsClientTransactionFolioUnitResult = await updateCamsClientTransactionFolioUnit(recordSession);
-        // console.log(`ProcessCamsWbr2: Step 1 | ${new Date()} | End`);
-
-        // console.log(`ProcessCamsWbr2: Step 2 | ${new Date()} | Start`);
-        // var updateFeedTransactionUccResult = await updateFeedTransactionUcc();
-        // console.log(`ProcessCamsWbr2: Step 2 | ${new Date()} | End`);
+    if (camsWbr2EmailResult.Status != true) {
+        summary.Reason = `No matching unseen CAMS WBR2 email for RequestId ${requestId}`;
+        console.log(`ProcessCamsWbr2Manual[${requestId}]: ${summary.Reason}`);
+        return summary;
     }
+    summary.EmailFound = true;
+
+    console.log(`ProcessCamsWbr2Manual[${requestId}]: Step Read File | ${new Date()} | Start`);
+    var readCamsWbr2FileResult = await readCamsWbr2FileManual(fileName, camsWbr2EmailResult.Link, recordDate, recordSession);
+    console.log(`ProcessCamsWbr2Manual[${requestId}]: Step Read File | ${new Date()} | End | RecordCount=${readCamsWbr2FileResult && readCamsWbr2FileResult.RecordCount}`);
+
+    if (!readCamsWbr2FileResult || readCamsWbr2FileResult.Status != true || !readCamsWbr2FileResult.RecordCount) {
+        throw new Error(`ProcessCamsWbr2Manual[${requestId}] read file produced 0 rows for link ${camsWbr2EmailResult.Link}`);
+    }
+    summary.RecordCount = readCamsWbr2FileResult.RecordCount;
+
+    console.log(`ProcessCamsWbr2Manual[${requestId}]: Step 1 | ${new Date()} | Start`);
+    await updateCamsClientTransactionFolioUnit(recordSession);
+    console.log(`ProcessCamsWbr2Manual[${requestId}]: Step 1 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr2Manual[${requestId}]: Step 2 | ${new Date()} | Start`);
+    await updateFeedTransactionUcc();
+    console.log(`ProcessCamsWbr2Manual[${requestId}]: Step 2 | ${new Date()} | End`);
+
+    summary.Processed = true;
+    return summary;
+};
+
+// One-time resend manual variants added 2026-11-26 for the CAMS/KFin resend
+// covering 01 Oct 2026 → today. Each accepts the RequestId / Ref No. shared by
+// CAMS/KFin so we can pick up ONLY the resent email without touching the
+// hard-coded daily subjects. Ingestion is idempotent on UniqueRefNo.
+exports.ProcessCamsWbr9Manual = async (req, res, requestId) => {
+    var recordDate = date.format(new Date(), 'YYYY-MM-DD');
+    var recordSession = CommonFunction.GetUniqueId();
+    var fileName = CommonFunction.GetUniqueId() + '.zip';
+    const summary = { Processed: false, EmailFound: false, RequestId: requestId };
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step Read Email | ${new Date()} | Start`);
+    var camsWbr9EmailResult = await readCamsWbr9EmailManual(recordDate, recordSession, requestId);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step Read Email | ${new Date()} | End | Status=${camsWbr9EmailResult.Status}`);
+
+    if (camsWbr9EmailResult.Status != true) {
+        summary.Reason = `No matching unseen CAMS WBR9 email for RequestId ${requestId}`;
+        return summary;
+    }
+    summary.EmailFound = true;
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step Read File | ${new Date()} | Start`);
+    var readCamsWbr9FileResult = await readCamsWbr9File(fileName, camsWbr9EmailResult.Link, recordDate, recordSession);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step Read File | ${new Date()} | End`);
+
+    if (!readCamsWbr9FileResult || readCamsWbr9FileResult.Status != true) {
+        throw new Error(`ProcessCamsWbr9Manual[${requestId}] read file failed for link ${camsWbr9EmailResult.Link}`);
+    }
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 1 | ${new Date()} | Start`);
+    await updateFeedCamsTransactionUccFolio(recordSession);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 1 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 2 | ${new Date()} | Start`);
+    await rearrageTransactionUccFolioList(recordSession, req, res);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 2 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 3 | ${new Date()} | Start`);
+    await transactionUCCMissingPan(recordSession);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 3 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 4 | ${new Date()} | Start`);
+    await setUniqueAndMismatchedPan(recordSession);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 4 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 5 | ${new Date()} | Start`);
+    await setUniqueAndMismatchedName(recordSession);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 5 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 6 | ${new Date()} | Start`);
+    await setOtherInPendingListAll(recordSession);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 6 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 7 | ${new Date()} | Start`);
+    await finalArrarngeFolioInFolioList(recordSession);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 7 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 8 | ${new Date()} | Start`);
+    await transactionFolioListTagging(recordSession);
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 8 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 9 | ${new Date()} | Start`);
+    await updateFeedUcc();
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 9 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 10 | ${new Date()} | Start`);
+    await updateFeedDailyHoldingUcc();
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 10 | ${new Date()} | End`);
+
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 11 | ${new Date()} | Start`);
+    await updateFeedTransactionUcc();
+    console.log(`ProcessCamsWbr9Manual[${requestId}]: Step 11 | ${new Date()} | End`);
+
+    summary.Processed = true;
+    return summary;
+};
+
+exports.ProcessKarvy307Manual = async (req, res, requestId) => {
+    var recordDate = luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd');
+    var recordSession = CommonFunction.GetUniqueId();
+    var fileName = CommonFunction.GetUniqueId() + '.zip';
+    const summary = { Processed: false, EmailFound: false, RecordCount: 0, RequestId: requestId };
+
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step Read Email | ${new Date()} | Start`);
+    var karvy307EmailResult = await readkarvy307EmailManual(recordDate, recordSession, requestId);
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step Read Email | ${new Date()} | End | Status=${karvy307EmailResult.Status}`);
+
+    if (karvy307EmailResult.Status != true) {
+        summary.Reason = `No matching unseen Karvy 307 (WBTRN) email for RefNo ${requestId}`;
+        return summary;
+    }
+    summary.EmailFound = true;
+
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step Read File | ${new Date()} | Start`);
+    var readKarvy307FileResult = await readKarvy307File(fileName, karvy307EmailResult.Link, recordDate, recordSession);
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step Read File | ${new Date()} | End | RecordCount=${readKarvy307FileResult && readKarvy307FileResult.RecordCount}`);
+
+    if (!readKarvy307FileResult || readKarvy307FileResult.Status != true || !readKarvy307FileResult.RecordCount) {
+        throw new Error(`ProcessKarvy307Manual[${requestId}] read file produced 0 rows for link ${karvy307EmailResult.Link}`);
+    }
+    summary.RecordCount = readKarvy307FileResult.RecordCount;
+
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step 1 | ${new Date()} | Start`);
+    await updateKarvyClientTransactionFolioUnit(recordSession);
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step 1 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step 2 | ${new Date()} | Start`);
+    await updateFeedUcc();
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step 2 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step 3 | ${new Date()} | Start`);
+    await updateFeedTransactionUcc();
+    console.log(`ProcessKarvy307Manual[${requestId}]: Step 3 | ${new Date()} | End`);
+
+    summary.Processed = true;
+    return summary;
+};
+
+exports.ProcessKarvy311Manual = async (req, res, requestId) => {
+    var recordDate = date.format(new Date(), 'YYYY-MM-DD');
+    var recordSession = CommonFunction.GetUniqueId();
+    var fileName = CommonFunction.GetUniqueId() + '.zip';
+    const summary = { Processed: false, EmailFound: false, RecordCount: 0, RequestId: requestId };
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step Read Email | ${new Date()} | Start`);
+    var karvy311EmailResult = await readkarvy311EmailManual(recordDate, recordSession, requestId);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step Read Email | ${new Date()} | End | Status=${karvy311EmailResult.Status}`);
+
+    if (karvy311EmailResult.Status != true) {
+        summary.Reason = `No matching unseen Karvy 311 (WBMST) email for RefNo ${requestId}`;
+        return summary;
+    }
+    summary.EmailFound = true;
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step Read File | ${new Date()} | Start`);
+    var readKarvy311FileResult = await readKarvy311File(fileName, karvy311EmailResult.Link, recordDate, recordSession);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step Read File | ${new Date()} | End | RecordCount=${readKarvy311FileResult.RecordCount}`);
+
+    if (readKarvy311FileResult.Status != true || !readKarvy311FileResult.RecordCount) {
+        throw new Error(`ProcessKarvy311Manual[${requestId}] read file produced 0 rows for link ${karvy311EmailResult.Link}`);
+    }
+    summary.RecordCount = readKarvy311FileResult.RecordCount;
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 1 | ${new Date()} | Start`);
+    await updateFeedKarvyTransactionUccFolio(recordSession);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 1 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 2 | ${new Date()} | Start`);
+    await rearrageTransactionUccFolioList(recordSession, req, res);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 2 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 3 | ${new Date()} | Start`);
+    await transactionUCCMissingPan(recordSession);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 3 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 4 | ${new Date()} | Start`);
+    await setUniqueAndMismatchedPan(recordSession);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 4 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 5 | ${new Date()} | Start`);
+    await setUniqueAndMismatchedName(recordSession);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 5 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 6 | ${new Date()} | Start`);
+    await setOtherInPendingListAll(recordSession);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 6 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 7 | ${new Date()} | Start`);
+    await finalArrarngeFolioInFolioList(recordSession);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 7 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 8 | ${new Date()} | Start`);
+    await transactionFolioListTagging(recordSession);
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 8 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 9 | ${new Date()} | Start`);
+    await updateFeedUcc();
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 9 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 10 | ${new Date()} | Start`);
+    await updateFeedTransactionUcc();
+    console.log(`ProcessKarvy311Manual[${requestId}]: Step 10 | ${new Date()} | End`);
+
+    summary.Processed = true;
+    return summary;
+};
+
+exports.ProcessKarvy203Manual = async (req, res, requestId) => {
+    var fileName = CommonFunction.GetUniqueId() + '.zip';
+    const summary = { Processed: false, EmailFound: false, RequestId: requestId };
+
+    console.log(`ProcessKarvy203Manual[${requestId}]: Step Read Email | ${new Date()} | Start`);
+    var karvy203EmailResult = await readkarvy203EmailManual(requestId);
+    console.log(`ProcessKarvy203Manual[${requestId}]: Step Read Email | ${new Date()} | End | Status=${karvy203EmailResult.Status}`);
+
+    if (karvy203EmailResult.Status != true) {
+        summary.Reason = `No matching unseen Karvy 203 (WBCUM) email for RefNo ${requestId}`;
+        return summary;
+    }
+    summary.EmailFound = true;
+
+    console.log(`ProcessKarvy203Manual[${requestId}]: Step Read File | ${new Date()} | Start`);
+    var readKarvy203FileResult = await readKarvy203File(fileName, karvy203EmailResult.Link);
+    console.log(`ProcessKarvy203Manual[${requestId}]: Step Read File | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy203Manual[${requestId}]: Step 1 | ${new Date()} | Start`);
+    await updateFeedUcc();
+    console.log(`ProcessKarvy203Manual[${requestId}]: Step 1 | ${new Date()} | End`);
+
+    console.log(`ProcessKarvy203Manual[${requestId}]: Step 2 | ${new Date()} | Start`);
+    await updateFeedDailyHoldingUcc();
+    console.log(`ProcessKarvy203Manual[${requestId}]: Step 2 | ${new Date()} | End`);
+
+    summary.Processed = true;
+    return summary;
 };
 
 exports.ProcessCamsWbr2A = async (req, res) => {
@@ -3273,7 +3503,7 @@ async function extractKarvy203ZipFile(filePath, mfsdFolder) {
         var dbfFileName = '';
 
         const zipStream = zip.extractFull(filePath, mfsdFolder, {
-            password: 'Laksh@0208',
+            password: 'Laksh@0802',
             $bin: zipLib.path7za
         });
         // const zipStream = zip.extractFull(filePath, mfsdFolder, {
@@ -5528,8 +5758,7 @@ async function readCamsWbr2File(fileName, link, recordDate, recordSession) {
     return { Status: (recordCount != 0), RecordCount: recordCount };
 };
 
-async function readCamsWbr2FileManual(fileName, link, recordDate, recordSession) {
-    var filePath = path.join(__dirname.replace("app", "public"), '..', 'downloads', 'cams', fileName);
+async function readCamsWbr2FileManual(fileName, link, recordDate, recordSession) {    var filePath = path.join(__dirname.replace("app", "public"), '..', 'downloads', 'cams', fileName);
     var wbrFolder = path.join(__dirname.replace("app", "public"), '..', 'downloads', 'cams', 'wbr2');
     var recordCount = 0
 
@@ -7041,3 +7270,205 @@ async function downloadAmfiIndiaNavFile(link, filePath) {
         });
     });
 };
+
+// -----------------------------------------------------------------------------
+// One-time resend email readers (2026-11-26). Each takes the Ref No./Request Id
+// that CAMS or KFin stamps on the resent email and scans the inbox for an
+// unseen message matching exactly that one subject. Keeps the daily readers
+// (hard-coded refs) 100% untouched. Download-link extraction logic mirrors the
+// matching daily reader byte-for-byte so attachment parsing stays identical.
+// -----------------------------------------------------------------------------
+
+async function readCamsWbr9EmailManual(recordDate, recordSession, requestId) {
+    var link = '';
+    var emailError = null;
+
+    const client = new imapFlow.ImapFlow({
+        host: process.env.IMAP_HOST,
+        port: 993,
+        secure: true,
+        auth: { user: process.env.IMAP_USER, pass: process.env.IMAP_PASSWORD }
+    });
+
+    await client.connect();
+    let lock = await client.getMailboxLock('INBOX');
+    try {
+        let messageList = await client.search({
+            seen: false, or: [
+                { subject: 'WBR9. Investor Static details feed - CRMS Format, Request Id:' + requestId }
+            ]
+        }, { uid: false });
+
+        if (messageList.length > 0) {
+            let message = await client.fetchOne(messageList[0].toString(), { uid: false, source: true });
+
+            var downloadUrlBreak = message.source.toString('utf8').trim().replaceAll('=\r\n', '').split('DownloadURL');
+            if (downloadUrlBreak.length > 0) {
+                var anchorBreak = downloadUrlBreak[1].split("href=3D'");
+                if (anchorBreak.length > 0) {
+                    var anchorBreakEnd = anchorBreak[1].split("'>");
+                    if (anchorBreakEnd.length > 0) {
+                        link = anchorBreakEnd[0].trim();
+                    }
+                }
+            }
+
+            if (link != '') {
+                var messages = [messageList[0]];
+                await client.messageFlagsAdd(messages, ['\\Seen'], { uid: false });
+            }
+        }
+    } catch (err) {
+        console.log(err);
+        emailError = err;
+    } finally {
+        lock.release();
+    }
+    await client.logout();
+    return { Status: (link != ''), Link: link, Error: emailError };
+}
+
+async function readkarvy307EmailManual(recordDate, recordSession, requestId) {
+    var link = '';
+    var emailError = null;
+
+    const client = new imapFlow.ImapFlow({
+        host: process.env.IMAP_HOST,
+        port: 993,
+        secure: true,
+        auth: { user: process.env.IMAP_USER, pass: process.env.IMAP_PASSWORD }
+    });
+
+    await client.connect();
+    let lock = await client.getMailboxLock('INBOX');
+    try {
+        let messageList = await client.search({
+            seen: false, or: [
+                { subject: 'Transaction Report for Ref.no. ' + requestId }
+            ]
+        }, { uid: false });
+
+        if (messageList.length > 0) {
+            let message = await client.fetchOne(messageList[0].toString(), { uid: false, source: true });
+
+            var downloadUrlBreak = message.source.toString('utf8').trim().replaceAll('=\r\n', '').split('mfs.kfintech.com</a>.');
+            if (downloadUrlBreak.length > 0) {
+                var anchorBreak = downloadUrlBreak[1].split('href=3D"');
+                if (anchorBreak.length > 0) {
+                    var anchorBreakEnd = anchorBreak[1].trim().split('" target');
+                    if (anchorBreakEnd.length > 0) {
+                        link = anchorBreakEnd[0].trim().replaceAll('3D', '');
+                    }
+                }
+            }
+
+            if (link != '') {
+                var messages = [messageList[0]];
+                await client.messageFlagsAdd(messages, ['\\Seen'], { uid: false });
+            }
+        }
+    } catch (err) {
+        console.log(err);
+        emailError = err;
+    } finally {
+        lock.release();
+    }
+    await client.logout();
+    return { Status: (link != ''), Link: link, Error: emailError };
+}
+
+async function readkarvy311EmailManual(recordDate, recordSession, requestId) {
+    var link = '';
+    var emailError = null;
+
+    const client = new imapFlow.ImapFlow({
+        host: process.env.IMAP_HOST,
+        port: 993,
+        secure: true,
+        auth: { user: process.env.IMAP_USER, pass: process.env.IMAP_PASSWORD }
+    });
+
+    await client.connect();
+    let lock = await client.getMailboxLock('INBOX');
+    try {
+        let messageList = await client.search({
+            seen: false, or: [
+                { subject: 'Investor Master Information for Ref.no. ' + requestId }
+            ]
+        }, { uid: false });
+
+        if (messageList.length > 0) {
+            let message = await client.fetchOne(messageList[0].toString(), { uid: false, source: true });
+
+            var downloadUrlBreak = message.source.toString('utf8').trim().replaceAll('=\r\n', '').split('mfs.kfintech.com</a>.');
+            if (downloadUrlBreak.length > 0) {
+                var anchorBreak = downloadUrlBreak[1].split('href=3D"');
+                if (anchorBreak.length > 0) {
+                    var anchorBreakEnd = anchorBreak[1].trim().split('" target');
+                    if (anchorBreakEnd.length > 0) {
+                        link = anchorBreakEnd[0].trim().replaceAll('3D', '');
+                    }
+                }
+            }
+
+            if (link != '') {
+                var messages = [messageList[0]];
+                await client.messageFlagsAdd(messages, ['\\Seen'], { uid: false });
+            }
+        }
+    } catch (err) {
+        console.log(err);
+        emailError = err;
+    } finally {
+        lock.release();
+    }
+    await client.logout();
+    return { Status: (link != ''), Link: link, Error: emailError };
+}
+
+async function readkarvy203EmailManual(requestId) {
+    var link = '';
+
+    const client = new imapFlow.ImapFlow({
+        host: process.env.IMAP_HOST,
+        port: 993,
+        secure: true,
+        auth: { user: process.env.IMAP_USER, pass: process.env.IMAP_PASSWORD }
+    });
+
+    await client.connect();
+    let lock = await client.getMailboxLock('INBOX');
+    try {
+        let messageList = await client.search({
+            seen: false, or: [
+                { subject: 'Client-wise AUM Report for Ref.no. ' + requestId }
+            ]
+        }, { uid: false });
+
+        if (messageList.length > 0) {
+            let message = await client.fetchOne(messageList[0].toString(), { uid: false, source: true });
+
+            var downloadUrlBreak = message.source.toString('utf8').trim().replaceAll('=\r\n', '').split('mfs.kfintech.com</a>.');
+            if (downloadUrlBreak.length > 0) {
+                var anchorBreak = downloadUrlBreak[1].split('href=3D"');
+                if (anchorBreak.length > 0) {
+                    var anchorBreakEnd = anchorBreak[1].trim().split('" target');
+                    if (anchorBreakEnd.length > 0) {
+                        link = anchorBreakEnd[0].trim().replaceAll('3D', '');
+                    }
+                }
+            }
+
+            if (link != '') {
+                var messages = [messageList[0]];
+                await client.messageFlagsAdd(messages, ['\\Seen'], { uid: false });
+            }
+        }
+    } catch (err) {
+        console.log(err);
+    } finally {
+        lock.release();
+    }
+    await client.logout();
+    return { Status: (link != ''), Link: link };
+}

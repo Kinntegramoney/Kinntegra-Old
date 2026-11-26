@@ -621,33 +621,84 @@ exports.ProcessCamsWbr2Manual = async (req, res) => {
 
         var result = await feedController.ProcessCamsWbr2Manual(req, res, requestId);
 
+        var msg = (result && result.Processed === true)
+            ? `Schedule run successfully: ProcessCamsWbr2Manual[${requestId}] (rows=${result.RecordCount || 0})`
+            : `ProcessCamsWbr2Manual[${requestId}]: ${result && result.Reason ? result.Reason : 'no action'}`;
+
         var logData = {
             ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
             ProcessName: 'ProcessCamsWbr2',
-            ProcessMessage: 'Schedule run successfully: ProcessCamsWbr2',
+            ProcessMessage: msg,
             ErrorDescription: ''
         }
 
         await saveAppSchedulerLog(logData);
 
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: ProcessCamsWbr2", Data: null });
+        res.status(200).send({ Status: true, Message: msg, Data: result });
     }
     catch (err) {
         console.log(err);
-        console.log('Error while running schedule: ProcessCamsWbr2');
+        var requestId = req.params.RequestId || '';
+        console.log(`Error while running schedule: ProcessCamsWbr2Manual[${requestId}]`);
 
         var logData = {
             ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
             ProcessName: 'ProcessCamsWbr2',
-            ProcessMessage: 'Error while running schedule: ProcessCamsWbr2',
+            ProcessMessage: `Error while running schedule: ProcessCamsWbr2Manual[${requestId}]`,
             ErrorDescription: err
         }
 
         await saveAppSchedulerLog(logData);
 
-        res.status(500).send('Error while running schedule: ProcessCamsWbr2');
+        res.status(500).send('Error while running schedule: ProcessCamsWbr2Manual');
     }
 };
+
+// One-time resend wrappers added 2026-11-26. They share the same AppSchedulerLog
+// ProcessName as their daily counterparts so the feed-health digest treats a
+// successful resend ingest as a regular success for that feed.
+async function runManualResend(req, res, processName, feedFn) {
+    var requestId = req.params.RequestId;
+    try {
+        var result = await feedFn(req, res, requestId);
+
+        var msg = (result && result.Processed === true)
+            ? `Schedule run successfully: ${processName}Manual[${requestId}] (rows=${result.RecordCount || 0})`
+            : `${processName}Manual[${requestId}]: ${result && result.Reason ? result.Reason : 'no action'}`;
+
+        await saveAppSchedulerLog({
+            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+            ProcessName: processName,
+            ProcessMessage: msg,
+            ErrorDescription: ''
+        });
+
+        res.status(200).send({ Status: true, Message: msg, Data: result });
+    }
+    catch (err) {
+        console.log(err);
+        console.log(`Error while running schedule: ${processName}Manual[${requestId}]`);
+        await saveAppSchedulerLog({
+            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+            ProcessName: processName,
+            ProcessMessage: `Error while running schedule: ${processName}Manual[${requestId}]`,
+            ErrorDescription: err
+        });
+        res.status(500).send(`Error while running schedule: ${processName}Manual`);
+    }
+}
+
+exports.ProcessCamsWbr9Manual = async (req, res) =>
+    runManualResend(req, res, 'ProcessCamsWbr9', feedController.ProcessCamsWbr9Manual);
+
+exports.ProcessKarvy307Manual = async (req, res) =>
+    runManualResend(req, res, 'ProcessKarvy307', feedController.ProcessKarvy307Manual);
+
+exports.ProcessKarvy311Manual = async (req, res) =>
+    runManualResend(req, res, 'ProcessKarvy311', feedController.ProcessKarvy311Manual);
+
+exports.ProcessKarvy203Manual = async (req, res) =>
+    runManualResend(req, res, 'ProcessKarvy203', feedController.ProcessKarvy203Manual);
 
 exports.ProcessOrderStatus = async (req, res) => {
     // Ack 202 immediately so Azure Front Door / Logic App 120s HTTP cap
