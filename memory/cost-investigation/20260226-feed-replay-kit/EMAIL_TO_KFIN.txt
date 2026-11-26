@@ -1,16 +1,25 @@
-Subject: Request to resend MFSD (WBMST / WBTRN) files for 28 October 2026 and 23 November 2026
+Subject: Request to resend MFSD (WBMST / WBTRN / 203 / 307 / 311) files from 01 October 2026 onwards
 
 Hello KFin Technologies MFSD team,
 
-We are missing transaction register data for the below dates. Kindly re-trigger both the WBMST (folio master) and WBTRN (transaction) files for these dates to our registered email ID:
+We have identified gaps in our back-office transaction register during October and November 2026 (Oct 28 and Nov 10, 11, 18, 23, 24, 25, 26 did not land successfully at our end, and we are unsure if a few neighbouring days were partial). To avoid any further missing SIP / purchase / redemption records, we would like to re-ingest the full period safely.
 
-- 28 October 2026 (Wednesday)
-- 23 November 2026 (Monday)
+Kindly re-trigger the daily MFSD files for every business day from:
 
-Our AMFI ARN / Channel Partner Code: [please fill in — the code KFin has for Kinntegra Wealth Pvt Ltd]
-Registered email ID: [please fill in — the mailbox your scheduler normally polls]
+    01 October 2026 up to today (26 November 2026)
 
-Please let me know once the files are re-sent so we can confirm receipt and re-ingest them.
+to our registered feed email ID. Specifically we need:
+- Report 307 (Transactions)
+- Report 311 (Folio master + closing balance)
+- Report 203 (UCC / folio mapping)
+
+Our details:
+- AMFI ARN / Channel Partner Code: ARN-145633 (Kinntegra Wealth Pvt Ltd)
+- Registered email ID: feeds@kinntegra.co.in
+
+Our ingestion is idempotent, so resending days that were already processed will not create duplicates at our end — only the missing records will be added.
+
+Kindly confirm once the resend has been triggered.
 
 Thanks and regards,
 Shashikant V
