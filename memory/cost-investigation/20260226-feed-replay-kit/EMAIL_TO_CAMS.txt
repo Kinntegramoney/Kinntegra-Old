@@ -1,0 +1,20 @@
+Subject: Request to resend WBR-2 files for 26-30 October 2026
+
+Hello CAMS Feeds team,
+
+We are missing transaction feed data for the following dates and need the WBR-2 (Transaction Register) files to be re-sent to our registered email ID:
+
+- 26 October 2026 (Monday)
+- 27 October 2026 (Tuesday)
+- 28 October 2026 (Wednesday)
+- 29 October 2026 (Thursday)
+- 30 October 2026 (Friday)
+
+Our AMFI ARN / Channel Partner Code: [please fill in — the code CAMS has for Kinntegra Wealth Pvt Ltd]
+Registered email ID: [please fill in — the same email your scheduler normally polls]
+
+Kindly resend the WBR-2 files for the above dates at your earliest, so we can re-process the data into our back-office system.
+
+Thanks and regards,
+Shashikant V
+Kinntegra Wealth Pvt Ltd

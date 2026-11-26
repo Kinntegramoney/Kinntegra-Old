@@ -1,0 +1,17 @@
+Subject: Request to resend MFSD (WBMST / WBTRN) files for 28 October 2026 and 23 November 2026
+
+Hello KFin Technologies MFSD team,
+
+We are missing transaction register data for the below dates. Kindly re-trigger both the WBMST (folio master) and WBTRN (transaction) files for these dates to our registered email ID:
+
+- 28 October 2026 (Wednesday)
+- 23 November 2026 (Monday)
+
+Our AMFI ARN / Channel Partner Code: [please fill in — the code KFin has for Kinntegra Wealth Pvt Ltd]
+Registered email ID: [please fill in — the mailbox your scheduler normally polls]
+
+Please let me know once the files are re-sent so we can confirm receipt and re-ingest them.
+
+Thanks and regards,
+Shashikant V
+Kinntegra Wealth Pvt Ltd
