@@ -29,6 +29,9 @@ module.exports = app => {
     router.get("/karvy307Manual/:RequestId", appScheduler.ProcessKarvy307Manual);
     router.get("/karvy311Manual/:RequestId", appScheduler.ProcessKarvy311Manual);
     router.get("/karvy203Manual/:RequestId", appScheduler.ProcessKarvy203Manual);
+    router.get("/karvyMfsd201CsvManual/:RequestId", appScheduler.ProcessKarvyMfsd201CsvManual);
+    router.get("/karvyMfsd203CsvManual/:RequestId", appScheduler.ProcessKarvyMfsd203CsvManual);
+    router.get("/karvyMfsd211CsvManual/:RequestId", appScheduler.ProcessKarvyMfsd211CsvManual);
     router.post("/buy", appScheduler.ProcessBuySchedule);
     router.post("/amfiindianav", appScheduler.ProcessAmfiIndiaNav);
     router.post("/changebsepassword", appScheduler.ProcessChangeBSEPassword);

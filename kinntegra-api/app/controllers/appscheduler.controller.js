@@ -615,90 +615,66 @@ exports.ProcessCamsWbr2 = async (req, res) => {
     });
 };
 
-exports.ProcessCamsWbr2Manual = async (req, res) => {
-    try {
-        var requestId = req.params.RequestId;
+exports.ProcessCamsWbr2Manual = async (req, res) =>
+    runManualResendAsync(req, res, 'ProcessCamsWbr2', feedController.ProcessCamsWbr2Manual);
 
-        var result = await feedController.ProcessCamsWbr2Manual(req, res, requestId);
+// One-time resend wrappers added 2026-11-26. Return HTTP 202 immediately and
+// process in the background to bypass the Azure Front Door 120s cap. The real
+// outcome is written to AppSchedulerLog for monitoring. They share the same
+// AppSchedulerLog ProcessName as their daily counterparts so the feed-health
+// digest treats a successful resend ingest as a regular success for that feed.
+function runManualResendAsync(req, res, processName, feedFn) {
+    const requestId = req.params.RequestId;
+    // Fire-and-forget: ACK the caller now, continue heavy work after the response.
+    res.status(202).send({ Status: true, Message: `${processName}Manual[${requestId}] accepted; check AppSchedulerLog for completion`, Data: null });
 
-        var msg = (result && result.Processed === true)
-            ? `Schedule run successfully: ProcessCamsWbr2Manual[${requestId}] (rows=${result.RecordCount || 0})`
-            : `ProcessCamsWbr2Manual[${requestId}]: ${result && result.Reason ? result.Reason : 'no action'}`;
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessCamsWbr2',
-            ProcessMessage: msg,
-            ErrorDescription: ''
+    setImmediate(async () => {
+        try {
+            const result = await feedFn(req, res, requestId);
+            const msg = (result && result.Processed === true)
+                ? `Schedule run successfully: ${processName}Manual[${requestId}] (rows=${result.RecordCount || 0}${result.ErrorCount ? ', skipped=' + result.ErrorCount : ''})`
+                : `${processName}Manual[${requestId}]: ${result && result.Reason ? result.Reason : 'no action'}`;
+            await saveAppSchedulerLog({
+                ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                ProcessName: processName,
+                ProcessMessage: msg,
+                ErrorDescription: ''
+            });
+            console.log(msg);
+        } catch (err) {
+            console.log(err);
+            console.log(`Error while running schedule: ${processName}Manual[${requestId}]`);
+            await saveAppSchedulerLog({
+                ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                ProcessName: processName,
+                ProcessMessage: `Error while running schedule: ${processName}Manual[${requestId}]`,
+                ErrorDescription: err && (err.message || err.toString())
+            });
         }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(200).send({ Status: true, Message: msg, Data: result });
-    }
-    catch (err) {
-        console.log(err);
-        var requestId = req.params.RequestId || '';
-        console.log(`Error while running schedule: ProcessCamsWbr2Manual[${requestId}]`);
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'ProcessCamsWbr2',
-            ProcessMessage: `Error while running schedule: ProcessCamsWbr2Manual[${requestId}]`,
-            ErrorDescription: err
-        }
-
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: ProcessCamsWbr2Manual');
-    }
-};
-
-// One-time resend wrappers added 2026-11-26. They share the same AppSchedulerLog
-// ProcessName as their daily counterparts so the feed-health digest treats a
-// successful resend ingest as a regular success for that feed.
-async function runManualResend(req, res, processName, feedFn) {
-    var requestId = req.params.RequestId;
-    try {
-        var result = await feedFn(req, res, requestId);
-
-        var msg = (result && result.Processed === true)
-            ? `Schedule run successfully: ${processName}Manual[${requestId}] (rows=${result.RecordCount || 0})`
-            : `${processName}Manual[${requestId}]: ${result && result.Reason ? result.Reason : 'no action'}`;
-
-        await saveAppSchedulerLog({
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: processName,
-            ProcessMessage: msg,
-            ErrorDescription: ''
-        });
-
-        res.status(200).send({ Status: true, Message: msg, Data: result });
-    }
-    catch (err) {
-        console.log(err);
-        console.log(`Error while running schedule: ${processName}Manual[${requestId}]`);
-        await saveAppSchedulerLog({
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: processName,
-            ProcessMessage: `Error while running schedule: ${processName}Manual[${requestId}]`,
-            ErrorDescription: err
-        });
-        res.status(500).send(`Error while running schedule: ${processName}Manual`);
-    }
+    });
 }
 
 exports.ProcessCamsWbr9Manual = async (req, res) =>
-    runManualResend(req, res, 'ProcessCamsWbr9', feedController.ProcessCamsWbr9Manual);
+    runManualResendAsync(req, res, 'ProcessCamsWbr9', feedController.ProcessCamsWbr9Manual);
 
 exports.ProcessKarvy307Manual = async (req, res) =>
-    runManualResend(req, res, 'ProcessKarvy307', feedController.ProcessKarvy307Manual);
+    runManualResendAsync(req, res, 'ProcessKarvy307', feedController.ProcessKarvy307Manual);
 
 exports.ProcessKarvy311Manual = async (req, res) =>
-    runManualResend(req, res, 'ProcessKarvy311', feedController.ProcessKarvy311Manual);
+    runManualResendAsync(req, res, 'ProcessKarvy311', feedController.ProcessKarvy311Manual);
 
 exports.ProcessKarvy203Manual = async (req, res) =>
-    runManualResend(req, res, 'ProcessKarvy203', feedController.ProcessKarvy203Manual);
+    runManualResendAsync(req, res, 'ProcessKarvy203', feedController.ProcessKarvy203Manual);
+
+// CSV one-time resend endpoints (MFSD201 / MFSD203 / MFSD211)
+exports.ProcessKarvyMfsd201CsvManual = async (req, res) =>
+    runManualResendAsync(req, res, 'ProcessKarvy307', feedController.ProcessKarvyMfsd201CsvManual);
+
+exports.ProcessKarvyMfsd203CsvManual = async (req, res) =>
+    runManualResendAsync(req, res, 'ProcessKarvy203', feedController.ProcessKarvyMfsd203CsvManual);
+
+exports.ProcessKarvyMfsd211CsvManual = async (req, res) =>
+    runManualResendAsync(req, res, 'ProcessKarvy311', feedController.ProcessKarvyMfsd211CsvManual);
 
 exports.ProcessOrderStatus = async (req, res) => {
     // Ack 202 immediately so Azure Front Door / Logic App 120s HTTP cap
@@ -981,33 +957,35 @@ exports.ProcessAmfiIndiaNav = async (req, res) => {
 };
 
 exports.RevalueFeedTransaction = async (req, res) => {
-    try {
-        await feedController.UpdateFeedTransactionExitLoadOnly();
+    // Respond 202 immediately so Azure Front Door (120s cap) does not kill the request.
+    // The underlying SP is a long row-by-row cursor; status is written to AppSchedulerLog on completion.
+    res.status(202).send({ Status: true, Message: "Accepted: RevalueFeedTransaction running in background. Watch AppSchedulerLog.", Data: null });
 
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'RevalueFeedTransaction',
-            ProcessMessage: 'Schedule run successfully: RevalueFeedTransaction',
-            ErrorDescription: ''
+    (async () => {
+        try {
+            await feedController.UpdateFeedTransactionExitLoadOnly();
+
+            var logData = {
+                ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                ProcessName: 'RevalueFeedTransaction',
+                ProcessMessage: 'Schedule run successfully: RevalueFeedTransaction',
+                ErrorDescription: ''
+            }
+            await saveAppSchedulerLog(logData);
         }
-        await saveAppSchedulerLog(logData);
+        catch (err) {
+            console.log(err);
+            console.log('Error while running schedule: RevalueFeedTransaction');
 
-        res.status(200).send({ Status: true, Message: "Schedule run successfully: RevalueFeedTransaction", Data: null });
-    }
-    catch (err) {
-        console.log(err);
-        console.log('Error while running schedule: RevalueFeedTransaction');
-
-        var logData = {
-            ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
-            ProcessName: 'RevalueFeedTransaction',
-            ProcessMessage: 'Error while running schedule: RevalueFeedTransaction',
-            ErrorDescription: err
+            var logData = {
+                ProcessDate: luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd'),
+                ProcessName: 'RevalueFeedTransaction',
+                ProcessMessage: 'Error while running schedule: RevalueFeedTransaction',
+                ErrorDescription: err && (err.stack || err.message || String(err))
+            }
+            try { await saveAppSchedulerLog(logData); } catch (e) {}
         }
-        await saveAppSchedulerLog(logData);
-
-        res.status(500).send('Error while running schedule: RevalueFeedTransaction');
-    }
+    })();
 };
 
 exports.ProcessChangeBSEPassword = async (req, res) => {

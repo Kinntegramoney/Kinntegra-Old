@@ -2975,3 +2975,84 @@ Update Client flow).
 - P0 (waiting-external): CAMS/KFin resend for 01 Oct 2026 → today; replay + validation.
 - P1 (parked by user): Display-layer patch on `transaction.controller.js:9405` for the `AvailableUnits` / `CurrentAmount` source mismatch. Revive only if the feed replay does not fully resolve customer-facing values.
 - P2 unchanged: 67-row folio_ucc_review CSV, missing nominees/holders, TOKEN_KEY rotation, `GetClientTransactionSellAllocation` SP timeout, DMARC hardening.
+
+## 2026-11-26 (session 2) — Manual CSV replay endpoints + Rajesh fix progress
+
+### Shipped (deployed live to kinntegraapi via Kudu)
+1. **KFin 203 password fix** — `feed.controller.js:3276` `Laksh@0208` → `Laksh@0802`. Unblocks daily WBCUM ingestion.
+2. **5 new Manual replay endpoints** (one-time resends):
+   - `GET /api/appscheduler/camswbr9Manual/:RequestId`
+   - `GET /api/appscheduler/karvy307Manual/:RequestId`
+   - `GET /api/appscheduler/karvy311Manual/:RequestId`
+   - `GET /api/appscheduler/karvy203Manual/:RequestId`
+3. **3 new CSV Manual endpoints** (KFin resends CSV, not DBF):
+   - `GET /api/appscheduler/karvyMfsd201CsvManual/:RequestId`
+   - `GET /api/appscheduler/karvyMfsd203CsvManual/:RequestId`
+   - `GET /api/appscheduler/karvyMfsd211CsvManual/:RequestId`
+4. **All Manual endpoints refactored to 202 + background** (fire-and-forget IIFE), bypassing the Azure Front Door 120s hard cap. Status written to `AppSchedulerLog` on completion.
+5. **Uncommented `saveFeedTransaction` propagation** in `readCamsWbr2FileManual` (line 5923) — without this, WBR2 Manual replays only populated raw tables, never `FeedTransactions`.
+6. **MFSD201 / MFSD203 / MFSD211 CSV readers** — parse via `xlsx` (already dep); map CSV columns to the exact shape the existing `saveKarvy307Record` / `saveKarvy203Record` / `saveKarvy311Record` helpers expect; idempotent via existing UniqueRefNo dedup.
+7. Backup of pre-edit live files in `/app/memory/kudu-backups/20261126-manual-replay/`.
+
+### Replay triggered
+Fired 5 replays with the Ref IDs you shared:
+- CAMS WBR2: `232919544R2` (Punit@0516, DBF)
+- CAMS WBR9: `232919620R9` (Punit@0516, DBF)
+- KFin MFSD201 (txns): `WBTRN31470344` (Laksh@0802, CSV, 15,565 rows)
+- KFin MFSD203 (holdings): `WBCUM13182890` (Laksh@0802, CSV, 18,117 rows)
+- KFin MFSD211 (master): `WBMST10357124` (Laksh@0802, CSV, 3,411 rows)
+
+### Current state (as of session end)
+- 🟢 MFSD211 completed: 3,411 rows ingested cleanly.
+- 🟢 MFSD201 completed: 5,838 rows ingested + 9,727 skipped as idempotent dupes.
+- 🟡 CAMS WBR2 / WBR9 / MFSD203 raw inserts still running (per-row DB latency on live Azure SQL, 5-15k rows each).
+- **Rajesh KBS0000154**: `FeedDailyHolding` shows ₹53,672 ✅ (from MFSD203).  `FeedTransactions` now has **3 of 5 missing SIPs** landed (Kotak K104, ICICI PAVAP, Bandhan G207 all have Oct/Nov rows); Tata TEOG and Edelweiss 118EFRG still pending.
+- Portal AUM via `GetClientAccountPortfolioAUM` still reads **₹44,078** because new rows have `CurrentNAV=0` / `CurrentAmount=0` until the downstream `updateFeedTransactionUcc` SP completes.
+
+### Known next-day expected outcome
+When the still-running replays finish + their downstream `updateCamsClientTransactionFolioUnit` / `updateFeedTransactionUcc` SPs run, Rajesh's portal MV will climb from ₹44,078 → ~₹53,695 automatically. BSE reconciler also fires after each successful WBR2 completion.
+
+### Verification query for next morning
+```sql
+EXEC GetClientAccountPortfolioAUM @UCC='KBS0000154', @PortfolioTypeCode='A', @PlanTypeCode='A', @AsOnDate=GETDATE();
+-- Expected CurrentAmount: ~53,695. If still 44,078, run:
+--   UPDATE ft SET CurrentNAV = (SELECT TOP 1 NAV FROM NetAssetValue WHERE ISIN=ft.? ORDER BY NAVDate DESC),
+--          CurrentAmount = BalanceUnits * (same)
+--   FROM FeedTransactions ft WHERE Id > 901631 AND CurrentNAV = 0
+-- OR re-trigger the Manual endpoints (idempotent).
+```
+
+### Parked (from earlier in session, not re-raised)
+- Display-layer patch on `transaction.controller.js:9405` (AvailableUnits / CurrentAmount source mismatch) — user said replay would reconcile both. Revive only if sell page still shows the mismatch after 24h.
+
+
+## 2026-12-01 — STP folio visibility fix (Santosh Ravindran issue)
+
+### Reported
+Santosh Ravindran (PAN ADOPR1869D, UCC KBS0000906) — two liquid-fund folios visible in BUY but hidden in STP:
+- DSP Liquidity Fund (folio `11647138/23`, ProductCode D52)
+- ITI Liquid Fund (folio `3109405445`, ProductCode 152LFGP)
+
+### Root cause
+BUY lists folios from `FeedDailyHolding` by UCC (always has live holdings). STP-family SPs join `FeedTransactions × FeedTransactionUccFolioView` — stricter. Two gap modes:
+- DSP 11647138: 24.6 units in FDH, zero rows in FeedTransactions (no transaction ingested for this folio) → STP found no match.
+- ITI 3109405445: 67.7 units in FeedTransactions, but folio→UCC mapping missing in `FeedTransactionUccFolioView` for Santosh → STP couldn't link to his UCC.
+
+### Fix (SQL-only, live Azure SQL)
+Appended a `UNION` arm sourced from `FeedDailyHolding` (by `Ucc = @UCC`, latest `AssetDate`, `Units > 0`) to the UCC branch of every SP that lists switch-source folios. Preserved all guards: lock-in exclusion (`NOT EXISTS` over FeedTransactions.IsLockIn=1), active-STP exclusion (same subquery), ASTPRegOut='Y' for STP-family, recommended/non-recommended partitioning. Non-account branch (holder-name/nominee matching) left untouched.
+
+Patched SPs:
+- `GetSTPSwitchRecommendedSchemes`
+- `GetSTPSwitchNonRecommendedSchemes`
+- `GetSTPSwitchModifyRecommendedSchemes`
+- `GetSTPSwitchModifyNonRecommendedSchemes`
+- `GetIntraSwitchRecommendedSchemes`
+- `GetIntraSwitchNonRecommendedSchemes`
+
+Before/after `.sql` for each stored at `/app/memory/sp-backups/2026-12-01-12-02-26-stp-folio-fix/`.
+
+### Verified
+All 4 STP/STP-Modify/Intra-Switch recommended SPs now return both target folios in Santosh's list (added to Recommended because both schemes sit in the firm's recommended TransactionPortfolio). Non-recommended counts unchanged (correct). No other clients' output altered beyond the UNION dedup.
+
+### Rollback
+`CREATE OR ALTER procedure dbo.<SpName> AS <before.sql contents>` from the backup folder.

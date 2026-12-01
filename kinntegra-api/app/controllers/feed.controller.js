@@ -5896,31 +5896,40 @@ async function readCamsWbr2FileManual(fileName, link, recordDate, recordSession)
 
                 await saveCamsWbr2Record(dataItem);
 
-                // var transactionType = '';
-                // if (dataItem["trxn_type"] == null) {
-                //     transactionType = (dataItem["trxntype"] == null) ? '' : dataItem["trxntype"];
-                // }
-                // else {
-                //     transactionType = dataItem["trxn_type"];
-
-                //     if (transactionType == '') {
-                //         transactionType = (dataItem["trxntype"] == null) ? '' : dataItem["trxntype"];
-                //     }
-                // }
-
-                // var recordItem = {
-                //     FolioNumber: (dataItem["folio_no"] == null) ? '' : dataItem["folio_no"],
-                //     ProductCode: (dataItem["prodcode"] == null) ? '' : dataItem["prodcode"],
-                //     TradeDate: (dataItem["traddate"] == null) ? '' : dataItem["traddate"],
-                //     TransactionNumber: (dataItem["scanrefno"] == null) ? '' : dataItem["scanrefno"],
-                //     TransactionType: transactionType,
-                //     AMCTransactionNumber: (dataItem["trxnno"] == null) ? '' : 'CAMS-' + dataItem["trxnno"],
-                //     Units: (dataItem["units"] == null) ? '' : dataItem["units"],
-                //     NAV: (dataItem["purprice"] == null) ? '' : dataItem["purprice"],
-                //     Amount: (dataItem["amount"] == null) ? '' : dataItem["amount"],
-                // };
-
-                // await saveFeedTransaction(recordItem);
+                // Propagate to FeedTransactions so the Manual replay actually
+                // reaches the portal (daily readCamsWbr2File does this too;
+                // kept outside saveCamsWbr2Record's dupe path so replays still
+                // land in FeedTransactions even when the raw row is a dupe).
+                try {
+                    var transactionType = '';
+                    if (dataItem["trxn_type"] == null) {
+                        transactionType = (dataItem["trxntype"] == null) ? '' : dataItem["trxntype"];
+                    } else {
+                        transactionType = dataItem["trxn_type"];
+                        if (transactionType == '') {
+                            transactionType = (dataItem["trxntype"] == null) ? '' : dataItem["trxntype"];
+                        }
+                    }
+                    var recordItem = {
+                        FolioNumber: (dataItem["folio_no"] == null) ? '' : dataItem["folio_no"],
+                        ProductCode: (dataItem["prodcode"] == null) ? '' : dataItem["prodcode"],
+                        TradeDate: (dataItem["traddate"] == null) ? '' : dataItem["traddate"],
+                        TransactionNumber: (dataItem["scanrefno"] == null) ? '' : dataItem["scanrefno"],
+                        TransactionType: transactionType,
+                        AMCTransactionNumber: (dataItem["trxnno"] == null) ? '' : 'CAMS-' + dataItem["trxnno"],
+                        Units: (dataItem["units"] == null) ? '' : dataItem["units"],
+                        NAV: (dataItem["purprice"] == null) ? '' : dataItem["purprice"],
+                        Amount: (dataItem["amount"] == null) ? '' : dataItem["amount"],
+                        UniqueRefNo: 'C2-' + ((dataItem["trxnmode"] == null) ? '' : dataItem["trxnmode"].toString().trim()) + '-' + ((dataItem["trxnno"] == null) ? '' : dataItem["trxnno"].toString().trim()) + '-' + ((dataItem["usrtrxno"] == null) ? '' : dataItem["usrtrxno"].toString().trim()) + '-' + ((dataItem["seq_no"] == null) ? '' : dataItem["seq_no"].toString().trim())
+                    };
+                    await saveFeedTransaction(recordItem);
+                } catch (feedErr) {
+                    // swallow dupes; log everything else
+                    const m = String(feedErr && feedErr.message || feedErr || '');
+                    if (!/duplicate|UniqueRefNo|unique_ref_no|UNIQUE/i.test(m)) {
+                        console.log('WBR2 Manual saveFeedTransaction err:', m);
+                    }
+                }
             }
         }
     }
@@ -7472,3 +7481,451 @@ async function readkarvy203EmailManual(requestId) {
     await client.logout();
     return { Status: (link != ''), Link: link };
 }
+
+// -----------------------------------------------------------------------------
+// MFSD201 / MFSD203 / MFSD211 one-time CSV resend readers (2026-11-26).
+// KFin sends one-time resends as password-protected ZIP > CSV, not the daily
+// DBF format. These readers parse the CSV with xlsx (already a dep), map each
+// row into the exact shape the existing saveKarvy307Record / saveKarvy311Record
+// / saveKarvy203Record helpers expect, then reuse the existing stored
+// procedures (InsertFeedKarvy307 / InsertFeedKarvy311 / InsertFeedDailyHolding)
+// so idempotency via UniqueRefNo / existing dedup keys is preserved.
+// -----------------------------------------------------------------------------
+
+function parseDdMmYyyy(v) {
+    if (v == null || v === '') return null;
+    const s = String(v).trim();
+    const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+}
+function csvToNum(v) {
+    if (v == null || v === '') return 0;
+    const n = Number(String(v).replace(/,/g, ''));
+    return isNaN(n) ? 0 : n;
+}
+function csvToStr(v) { return (v == null) ? '' : String(v).trim(); }
+
+async function downloadKfinCsvZipAndExtract(link, tag) {
+    const http = require('http'); const https = require('https');
+    const fs = require('fs'); const path = require('path');
+    const zip = require('node-7z'); const zipLib = require('7zip-bin');
+    const workDir = `/tmp/kfin_${tag}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
+    fs.mkdirSync(workDir, { recursive: true });
+    const zipPath = path.join(workDir, `${tag}.zip`);
+
+    // Follow all redirects
+    async function follow(u, depth) {
+        if (depth > 5) throw new Error('too many redirects');
+        return new Promise((resolve, reject) => {
+            const mod = u.startsWith('https:') ? https : http;
+            const req = mod.get(u, (resp) => {
+                if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) {
+                    resp.resume();
+                    follow(resp.headers.location, depth + 1).then(resolve).catch(reject);
+                    return;
+                }
+                if (resp.statusCode !== 200) {
+                    reject(new Error(`HTTP ${resp.statusCode} fetching ${u}`));
+                    return;
+                }
+                const ws = fs.createWriteStream(zipPath);
+                resp.pipe(ws);
+                ws.on('finish', () => ws.close(() => resolve(zipPath)));
+                ws.on('error', reject);
+            });
+            req.on('error', reject);
+            req.setTimeout(180000, () => req.destroy(new Error('download timeout')));
+        });
+    }
+    await follow(link, 0);
+
+    // Extract with the KFin password
+    await new Promise((resolve, reject) => {
+        const stream = zip.extractFull(zipPath, workDir, { password: 'Laksh@0802', $bin: zipLib.path7za });
+        stream.on('end', resolve);
+        stream.on('error', reject);
+    });
+
+    // Find the CSV inside
+    const files = fs.readdirSync(workDir);
+    const csv = files.find(f => f.toLowerCase().endsWith('.csv'));
+    if (!csv) throw new Error(`no CSV found after extraction (got: ${files.join(',')})`);
+    return path.join(workDir, csv);
+}
+
+function parseCsv(filePath) {
+    const wb = xlsx.readFile(filePath, { raw: false });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    return xlsx.utils.sheet_to_json(sheet, { defval: null });
+}
+
+// --- MFSD201 (CSV) -> same shape as readKarvy307File rows (saveKarvy307Record) ---
+async function readKarvyMfsd201CsvFile(csvFilePath, recordDate, recordSession) {
+    const rows = parseCsv(csvFilePath);
+    let ok = 0, err = 0;
+    for (const r of rows) {
+        const rec = {
+            recno: 0,
+            fmcode: csvToStr(r['Product Code']),
+            td_fund: csvToStr(r['Fund']),
+            td_scheme: csvToStr(r['Scheme']),
+            td_plan: csvToStr(r['Plan']),
+            td_acno: csvToStr(r['Folio Number']),
+            schpln: csvToStr(r['Scheme Code']),
+            divopt: csvToStr(r['Dividend Option']),
+            funddesc: csvToStr(r['Fund Description']),
+            td_purred: csvToStr(r['Transaction Head']),
+            td_trno: csvToStr(r['Transaction Number']),
+            smcode: csvToStr(r['Switch_Ref. No.']),
+            chqno: csvToStr(r['Instrument Number']),
+            invname: csvToStr(r['Investor Name']),
+            trnmode: csvToStr(r['Transaction Mode']),
+            trnstat: csvToStr(r['Transaction Status']),
+            td_branch: csvToStr(r['Branch Name']),
+            isctrno: csvToStr(r['Branch Transaction No']),
+            td_trdt: parseDdMmYyyy(r['Transaction Date']),
+            td_prdt: parseDdMmYyyy(r['Process Date']),
+            td_units: csvToNum(r['Units']),
+            td_amt: csvToNum(r['Amount']),
+            td_agent: csvToStr(r['Agent Code']),
+            td_broker: csvToStr(r['Sub-Broker Code']),
+            brokper: csvToStr(r['Brokerage Percentage']),
+            brokcomm: csvToStr(r['Commission']),
+            invid: csvToStr(r['Investor ID']),
+            crdate: parseDdMmYyyy(r['Report Date']),
+            crtime: csvToStr(r['Report Time']),
+            trnsub: csvToStr(r['Transaction Sub']),
+            td_appno: csvToStr(r['Application Number']),
+            unqno: csvToStr(r['Transaction ID']),
+            trdesc: csvToStr(r['Transaction Description']),
+            td_trtype: csvToStr(r['Transaction Type']),
+            navdate: parseDdMmYyyy(r['Nav Date']),
+            portdt: parseDdMmYyyy(r['PortDate']),
+            assettype: csvToStr(r['AssetType']),
+            subtrtype: csvToStr(r['SubTranType']),
+            citycateg0: csvToStr(r['CityCategory']),
+            euin: csvToStr(r['EUIN']),
+            trcharges: csvToStr(r['TrCharges']),
+            clientid: csvToStr(r['ClientId']),
+            dpid: csvToStr(r['DpId']),
+            stt: csvToStr(r['STT']),
+            ihno: csvToStr(r['Ihno']),
+            branchcode: csvToStr(r['Branch Code']),
+            inwardnum1: csvToStr(r['Inward Number']),
+            pan1: csvToStr(r['PAN1']),
+            pan2: csvToStr(r['PAN2']),
+            pan3: csvToStr(r['PAN3']),
+            tdsamount: csvToNum(r['TDSAmount']),
+            chqdate: parseDdMmYyyy(r['Instrument Date']),
+            chqbank: csvToStr(r['Instrument Bank']),
+            trflag: csvToStr(r['Transaction Flag']),
+            load1: csvToNum(r['Load Amount']),
+            brok_entdt: parseDdMmYyyy(r['NCT Change Date']),
+            nctremarks: csvToStr(r['Remarks']),
+            prcode1: csvToStr(r['ToProductCode']),
+            status: csvToStr(r['Status']),
+            schemeisin: csvToStr(r['ISIN']),
+            td_nav: csvToStr(r['Nav']),
+            insamount: csvToNum(r['InsAmount']),
+            rejtrnoor2: csvToNum(r['RejTrnoOrgNo']),
+            evalid: csvToStr(r['EUIN Valid Indicator']),
+            edeclflag: csvToStr(r['EUIN Declaration Indicator']),
+            subarncode: csvToStr(r['Sub Broker ARN Code']),
+            atmcardre3: csvToStr(r['ATMCardRemarks']),
+            atmcardst4: csvToStr(r['ATMCardStatus']),
+            sch1: csvToStr(r['Sch1']),
+            pln1: csvToStr(r['Pln1']),
+            td_trxnmo5: csvToStr(r['td_trxnmode']),
+            newunqno: csvToStr(r['NewUnqno']),
+            sipregdt: parseDdMmYyyy(r['SIP Regn Date']),
+            sipregslno: '',
+            divper: csvToNum(r['DivPer']),
+            td_pop: csvToNum(r['Price']),
+            electrxnf6: csvToStr(r['Electronic transaction Flag']),
+            stampduty: csvToNum(r['Stamp Duty Charges']),
+            RecordDate: recordDate,
+            RecordSession: recordSession
+        };
+        try { await saveKarvy307Record(rec); ok++; }
+        catch (e) {
+            // skip duplicate on UniqueRefNo (idempotent re-ingest); report everything else
+            const msg = String(e && e.message || e || '');
+            if (/duplicate|UniqueRefNo|unique_ref_no|UNIQUE/i.test(msg)) { /* idempotent skip */ }
+            else { err++; if (err <= 5) console.log('MFSD201 row err:', msg); }
+        }
+
+        // Also propagate to FeedTransactions (the daily flow does both, but
+        // outside the raw-insert try/catch so dupes on the raw side still
+        // get a chance to land in FeedTransactions on a replay).
+        try {
+            const recordItem = {
+                FolioNumber: rec.td_acno,
+                ProductCode: rec.fmcode,
+                TradeDate: rec.td_trdt,
+                TransactionNumber: rec.inwardnum1,
+                TransactionType: (rec.trflag == 'TO') ? 'TO' : rec.trdesc,
+                AMCTransactionNumber: rec.td_trno ? 'KARVY-' + rec.td_trno : '',
+                Units: rec.td_units,
+                NAV: rec.td_nav,
+                Amount: rec.td_amt,
+                UniqueRefNo: 'K-' + (rec.unqno || '').toString().trim() + '-' + (rec.trflag || '').toString().trim()
+            };
+            await saveFeedTransaction(recordItem);
+        } catch (e) {
+            const msg = String(e && e.message || e || '');
+            if (!/duplicate|UniqueRefNo|unique_ref_no|UNIQUE/i.test(msg)) {
+                if (err <= 10) console.log('MFSD201 saveFeedTransaction err:', msg);
+            }
+        }
+    }
+    return { Status: true, RecordCount: ok, ErrorCount: err };
+}
+
+// --- MFSD203 (CSV) -> same shape as readKarvy203File rows (saveKarvy203Record) ---
+async function readKarvyMfsd203CsvFile(csvFilePath) {
+    const rows = parseCsv(csvFilePath);
+    let ok = 0, err = 0;
+    for (const r of rows) {
+        const rec = {
+            ProductCode: csvToStr(r['Product Code']),
+            Fund: csvToStr(r['Fund']),
+            FolioNumber: csvToStr(r['Folio Number']),
+            SchemeCode: csvToStr(r['Scheme Code']),
+            FundDescription: csvToStr(r['Fund Description']),
+            Balance: csvToNum(r['Balance']),
+            Pledged: csvToNum(r['Pledged']),
+            TransactionDate: parseDdMmYyyy(r['Transaction Date']),
+            TransactionType: csvToStr(r['Transaction Type']),
+            HoldMode: csvToStr(r['Hold Mode']),
+            AgentCode: csvToStr(r['Agent Code']),
+            BrokerCode: csvToStr(r['Broker Code']),
+            POutCode: csvToStr(r['P-OUT Code']),
+            InvestorId: csvToStr(r['Investor ID']),
+            InvestorName: csvToStr(r['Investor Name']),
+            Address1: csvToStr(r['Address #1']),
+            Address2: csvToStr(r['Address #2']),
+            Address3: csvToStr(r['Address #3']),
+            City: csvToStr(r['City']),
+            Pincode: csvToStr(r['Pincode']),
+            PhoneResidence: csvToStr(r['Phone Residence']),
+            PhoneOffice: csvToStr(r['Phone Office']),
+            Fax: csvToStr(r['Fax']),
+            Email: csvToStr(r['Email']),
+            AUM: csvToNum(r['AUM']),
+            NAV: csvToNum(r['NAV']),
+            ReportDate: parseDdMmYyyy(r['Report Date']),
+            ReportTime: csvToStr(r['Report Time']),
+            DividendOption: csvToStr(r['Dividend Option']),
+            PldgBank: csvToStr(r['PldgBank']),
+            PAN: csvToStr(r['PAN']),
+            Plan: csvToStr(r['Plan']),
+            ClientId: csvToStr(r['ClientID']),
+            DPId: csvToStr(r['DPID']),
+            ToDate: parseDdMmYyyy(r['To Date']),
+            MobileNo: csvToStr(r['Mobile No'])
+        };
+        try { await saveKarvy203Record(rec); ok++; }
+        catch (e) {
+            const msg = String(e && e.message || e || '');
+            if (/duplicate|UNIQUE/i.test(msg)) { /* idempotent */ }
+            else { err++; if (err <= 5) console.log('MFSD203 row err:', msg); }
+        }
+    }
+    return { Status: true, RecordCount: ok, ErrorCount: err };
+}
+
+// --- MFSD211 (CSV) -> same shape as readKarvy311File rows (saveKarvy311Record) ---
+async function readKarvyMfsd211CsvFile(csvFilePath, recordDate, recordSession) {
+    const rows = parseCsv(csvFilePath);
+    let ok = 0, err = 0;
+    for (const r of rows) {
+        const rec = {
+            PRCODE: csvToStr(r['Product Code']),
+            FUND: csvToStr(r['Fund']),
+            ACNO: csvToStr(r['Folio']),
+            FUNDDESC: csvToStr(r['Fund Description']),
+            INVNAME: csvToStr(r['Investor Name']),
+            JTNAME1: csvToStr(r['Joint Name 1']),
+            JTNAME2: csvToStr(r['Joint Name 2']),
+            ADD1: csvToStr(r['Address #1']),
+            ADD2: csvToStr(r['Address #2']),
+            ADD3: csvToStr(r['Address #3']),
+            CITY: csvToStr(r['City']),
+            PIN: csvToStr(r['Pincode']),
+            STATE: csvToStr(r['State']),
+            COUNTRY: csvToStr(r['Country']),
+            TPIN: csvToStr(r['TPIN']),
+            DOB: parseDdMmYyyy(r['Date of Birth']),
+            FNAME: csvToStr(r['F Name']),
+            MNAME: csvToStr(r['M Name']),
+            RPHONE: csvToStr(r['Phone Residence']),
+            PH_RES1: csvToStr(r['Phone Res#1']),
+            PH_RES2: csvToStr(r['Phone Res#2']),
+            OPHONE: csvToStr(r['Phone Office']),
+            PH_OFF1: csvToStr(r['Phone Off#1']),
+            PH_OFF2: csvToStr(r['Phone Off#2']),
+            FAX: csvToStr(r['Fax Residence']),
+            FAX_OFF: csvToStr(r['Fax Office']),
+            STATUS: csvToStr(r['Tax Status']),
+            OCCPN: csvToStr(r['Occ Code']),
+            EMAIL: csvToStr(r['Email']),
+            BNKACNO: csvToStr(r['BankAccno']),
+            BNAME: csvToStr(r['Bank Name']),
+            BNKACTYPE: csvToStr(r['Account Type']),
+            BRANCH: csvToStr(r['Branch']),
+            BADD1: csvToStr(r['Bank Address #1']),
+            BADD2: csvToStr(r['Bank Address #2']),
+            BADD3: csvToStr(r['Bank Address #3']),
+            BCITY: csvToStr(r['Bank City']),
+            BPHONE: csvToStr(r['Bank Phone']),
+            BSTATE: csvToStr(r['Bank State']),
+            BCOUNTRY: csvToStr(r['Bank Country']),
+            INV_ID: csvToStr(r['Investor ID']),
+            BROKCODE: csvToStr(r['Broker Code']),
+            CRDATE: parseDdMmYyyy(r['Report Date']),
+            CRTIME: csvToStr(r['Report Time']),
+            PANGNO: csvToStr(r['PAN Number']),
+            MOBILE: csvToStr(r['Mobile Number']),
+            DIVOPT: csvToStr(r['Dividend Option']),
+            OCCP_DESC: csvToStr(r['Occupation Description']),
+            MODEOFHOLD: csvToStr(r['Mode of Holding Description']),
+            MAPIN: csvToStr(r['Mapin Id']),
+            PAN2: csvToStr(r['PAN2']),
+            PAN3: csvToStr(r['PAN3']),
+            IMCATEGORY: csvToStr(r['Category']),
+            GUARDIANN0: csvToStr(r['GuardianName']),
+            NOMINEE: csvToStr(r['Nominee']),
+            CLIENTID: csvToStr(r['Client ID']),
+            DPID: csvToStr(r['DPID']),
+            CATEGORYD1: csvToStr(r['CategoryDesc']),
+            STATUSDESC: csvToStr(r['StatusDesc']),
+            IFSC: csvToStr(r['IFSC Code']),
+            NOMINEE2: csvToStr(r['Nominee2']),
+            NOMINEE3: csvToStr(r['Nominee3']),
+            KYC1FLAG: csvToStr(r['Kyc1Flag']),
+            KYC2FLAG: csvToStr(r['Kyc2Flag']),
+            KYC3FLAG: csvToStr(r['Kyc3Flag']),
+            GUARDPANNO: csvToStr(r['GuardPanNo']),
+            LASTUPDAT2: parseDdMmYyyy(r['LastUpdatedDate']),
+            CAN: csvToStr(r['CommonAccNo']),
+            NOMINEEREL: csvToStr(r['Nominee Relation']),
+            NOMINEE2R3: csvToStr(r['Nominee2 Relation']),
+            NOMINEE3R4: csvToStr(r['Nominee3 Relation']),
+            NOMINEERA5: csvToStr(r['Nominee Ratio']),
+            NOMINEE2R6: csvToStr(r['Nominee2 Ratio']),
+            NOMINEE3R7: csvToStr(r['Nominee3 Ratio']),
+            ADRH1INFO: csvToStr(r['Holder 1 Aadhaar info']),
+            ADRH2INFO: csvToStr(r['Holder 2 Aadhaar info']),
+            ADRH3NFO:  csvToStr(r['Holder 3 Aadhaar info']),
+            ADRGINFO:  csvToStr(r['Guardian Aadhaar info']),
+            NOMINEE_A8: csvToStr(r['Nominee Address1']),
+            NOMINEE_A9: csvToStr(r['Nominee Address2']),
+            NOMINEEG10: csvToStr(r['Nominee Address3']),
+            NOMINEE_11: csvToStr(r['Nominee City']),
+            NOMINEE_12: csvToStr(r['Nominee State']),
+            NOMINEE_13: csvToStr(r['Nominee Pin code']),
+            NOMINEE_14: csvToStr(r['Nominee phone residence']),
+            NOMINEE_15: csvToStr(r['Nominee Email']),
+            NOMINEE_16: csvToStr(r['Nominee2 Address1']),
+            NOMINEE217: csvToStr(r['Nominee2 Address2']),
+            NOMINEE218: csvToStr(r['Nominee2 Address3']),
+            NOMINEE219: csvToStr(r['Nominee2 City']),
+            NOMINEE220: csvToStr(r['Nominee2 State']),
+            NOMINEE221: csvToStr(r['Nominee2 Pin code']),
+            NOMINEE222: csvToStr(r['Nominee2 phone residence']),
+            NOMINEE223: csvToStr(r['Nominee2 Email']),
+            NOMINEE224: csvToStr(r['Nominee3 Address1']),
+            NOMINEE325: csvToStr(r['Nominee3 Address2']),
+            NOMINEE326: csvToStr(r['Nominee3 Address3']),
+            NOMINEE327: csvToStr(r['Nominee3 City']),
+            NOMINEE328: csvToStr(r['Nominee3 State']),
+            NOMINEE329: csvToStr(r['Nominee3 Pin code']),
+            NOMINEE330: csvToStr(r['Nominee3 phone residence']),
+            NOMINEE331: csvToStr(r['Nominee3 Email']),
+            CKYC_NO: csvToStr(r['CKYC NO']),
+            JH1_CKYC: csvToStr(r['JH1 CKYC']),
+            JH2_CKYC: csvToStr(r['JH2 CKYC']),
+            GUARDIAN33: csvToStr(r['Guardian CKYC NO']),
+            JOINT_HO34: csvToStr(r['Joint Holder 1st Resi Phone No']),
+            JOINT_HO35: csvToStr(r['Joint Holder 2nd Resi Phone No']),
+            INVESTOR36: csvToStr(r['Investors Resi FaxNo']),
+            KYCGFLAG: csvToStr(r['KycGFlag'])
+        };
+        try { await saveKarvy311Record(rec, recordDate, recordSession); ok++; }
+        catch (e) {
+            const msg = String(e && e.message || e || '');
+            if (/duplicate|UNIQUE/i.test(msg)) { /* idempotent */ }
+            else { err++; if (err <= 5) console.log('MFSD211 row err:', msg); }
+        }
+    }
+    return { Status: true, RecordCount: ok, ErrorCount: err };
+}
+
+// --- Process exports for the 3 CSV resend endpoints ---
+exports.ProcessKarvyMfsd201CsvManual = async (req, res, requestId) => {
+    var recordDate = luxon.DateTime.now().setZone('Asia/Kolkata').toFormat('yyyy-MM-dd');
+    var recordSession = CommonFunction.GetUniqueId();
+    const summary = { Processed: false, EmailFound: false, RecordCount: 0, RequestId: requestId };
+
+    var email = await readkarvy307EmailManual(recordDate, recordSession, requestId);
+    if (!email.Status) { summary.Reason = `No matching unseen MFSD201 email for ${requestId}`; return summary; }
+    summary.EmailFound = true;
+
+    const csvPath = await downloadKfinCsvZipAndExtract(email.Link, 'MFSD201');
+    const read = await readKarvyMfsd201CsvFile(csvPath, recordDate, recordSession);
+    summary.RecordCount = read.RecordCount;
+    summary.ErrorCount = read.ErrorCount;
+
+    console.log(`MFSD201[${requestId}]: Step 1 updateKarvyClientTransactionFolioUnit`);
+    await updateKarvyClientTransactionFolioUnit(recordSession);
+    console.log(`MFSD201[${requestId}]: Step 2 updateFeedUcc`);
+    await updateFeedUcc();
+    console.log(`MFSD201[${requestId}]: Step 3 updateFeedTransactionUcc`);
+    await updateFeedTransactionUcc();
+
+    summary.Processed = true;
+    return summary;
+};
+
+exports.ProcessKarvyMfsd203CsvManual = async (req, res, requestId) => {
+    const summary = { Processed: false, EmailFound: false, RecordCount: 0, RequestId: requestId };
+    var email = await readkarvy203EmailManual(requestId);
+    if (!email.Status) { summary.Reason = `No matching unseen MFSD203 email for ${requestId}`; return summary; }
+    summary.EmailFound = true;
+
+    const csvPath = await downloadKfinCsvZipAndExtract(email.Link, 'MFSD203');
+    const read = await readKarvyMfsd203CsvFile(csvPath);
+    summary.RecordCount = read.RecordCount;
+    summary.ErrorCount = read.ErrorCount;
+
+    console.log(`MFSD203[${requestId}]: Step 1 updateFeedUcc`);
+    await updateFeedUcc();
+    console.log(`MFSD203[${requestId}]: Step 2 updateFeedDailyHoldingUcc`);
+    await updateFeedDailyHoldingUcc();
+
+    summary.Processed = true;
+    return summary;
+};
+
+exports.ProcessKarvyMfsd211CsvManual = async (req, res, requestId) => {
+    var recordDate = date.format(new Date(), 'YYYY-MM-DD');
+    var recordSession = CommonFunction.GetUniqueId();
+    const summary = { Processed: false, EmailFound: false, RecordCount: 0, RequestId: requestId };
+
+    var email = await readkarvy311EmailManual(recordDate, recordSession, requestId);
+    if (!email.Status) { summary.Reason = `No matching unseen MFSD211 email for ${requestId}`; return summary; }
+    summary.EmailFound = true;
+
+    const csvPath = await downloadKfinCsvZipAndExtract(email.Link, 'MFSD211');
+    const read = await readKarvyMfsd211CsvFile(csvPath, recordDate, recordSession);
+    summary.RecordCount = read.RecordCount;
+    summary.ErrorCount = read.ErrorCount;
+
+    // MFSD211 is master data only (addresses, nominees, bank, KYC). No feed-txn
+    // propagation steps run after daily 311 either; the master rows live in
+    // FeedKarvy311 and are consumed on demand.
+    summary.Processed = true;
+    return summary;
+};
