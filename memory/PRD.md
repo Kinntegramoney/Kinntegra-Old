@@ -3056,3 +3056,38 @@ All 4 STP/STP-Modify/Intra-Switch recommended SPs now return both target folios 
 
 ### Rollback
 `CREATE OR ALTER procedure dbo.<SpName> AS <before.sql contents>` from the backup folder.
+
+## 2026-12-04 — UCC-not-tagged folio fix (Nazareth, Narwani, Veluskar, Ravi)
+
+### Reported
+Allocation / UCC pages showed "UCC not tag" for folios on Oswald Francis Nazareth, Hazel Veronica Nazareth, Rachana Narwani, Aparna Umakant Veluskar, Chitra Ravi — even though each had a valid Kinntegra ClientAccount under their PAN.
+
+### Root cause
+`FeedTransactionUccFolio.Ucc` is normally populated by `UpdateFeedTransactionUccFolioBSEUcc`, which only fires when a successful BSE order status row (`FeedBSEOrderStatus.ClientCode`) comes in for that folio. These folios were ingested from CAMS/KFin snapshot feeds only — no BSE order history under Kinntegra's broker code — so `Ucc` stayed empty. Same empty state reflected in `FeedDailyHolding.Ucc`, hiding the holdings from BUY, STP (pre-2026-12-01 fix), portal AUM.
+
+### Fix
+Enumerated all `FeedTransactionUccFolio` rows with empty UCC whose `FirstHolderPan` resolves to **exactly one** `ClientAccount` (unambiguous). Only 15 rows qualified across the book (709 remain ambiguous — joint-holder PANs; 9,494 have no Kinntegra ClientAccount). Applied:
+1. `UpdateFeedTransactionUccFolioBSEUcc(Id, UCC)` — 15 rows updated
+2. `UPDATE FeedDailyHolding SET Ucc = @Ucc WHERE NewFolioNumber+ProductCode matches AND Ucc=''` — 152 historical daily-snapshot rows updated
+
+Backup JSON of pre-state at `/app/memory/sp-backups/2026-12-04-07-29-12-ucc-tag-fix/before.json`.
+
+### Clients + folios tagged
+| Client | UCC | Folios |
+|---|---|---|
+| Aparna Umakant Veluskar | KWPL000397 | 91041756721 |
+| Chitra Ravi | KWPL000391 | 1014717795 |
+| Hazel Veronica Nazareth | KWPL000394 | 5579482 (5 schemes), 910212440073 |
+| Oswald Francis Nazareth | KWPL000393 | 18092963, 910210239322 |
+| Rachana / Rachna Narwani | KBS0001451 | 9111002, 28487787, 32327417, 38015809, 901182143152 |
+
+### Verification
+`FeedTransactionUccFolioView` now returns the correct UCC for each row. Allocation/UCC screens, BUY folio dropdown, STP source list (via UNION arm) and portal AUM will all see these holdings mapped to the correct client.
+
+### Caveats
+- Did NOT touch the 709 ambiguous rows (multiple ClientAccounts per PAN — needs human review).
+- Did NOT touch the 9,494 rows without any ClientAccount (holdings for PANs never onboarded to Kinntegra).
+- If any of these 15 folios later receives a BSE order with a different `ClientCode`, the existing `ReconcileFeedTransactionUccFolioFromBSE` SP will surface that mismatch for review (does not auto-override).
+
+### Rollback
+Load `before.json`, UPDATE back to empty Ucc. Same 152 FDH rows can be reverted via a matching WHERE clause.
