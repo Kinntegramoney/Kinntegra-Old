@@ -3158,3 +3158,41 @@ Deployed to `kinntegraapi` via Kudu VFS PUT (HTTP 204). Hot reload picked it up;
 ### Follow-up candidates
 - `UpdateFeedTransactionUccFolioOther` and `ReconcileFeedTransactionUccFolioFromBSE` can read the same guard if they're ever extended to auto-tag. Today they only mark-for-review / re-tag mismatched BSE UCCs, so no change needed now.
 - The 709 ambiguous rows previously identified are now safer to sweep in bulk, because this patch stops any new sibling cross-tags from being written.
+
+## 2026-12-10 — STP allocation retrieval SP: FDH UNION arm
+
+### Problem
+Riya Ayush Parekh (UCC KWPL000281) on `/transaction/stp-switch/portfolio/.../.../...` with "360 ONE LIQUID FUND" selected as source scheme — FOLIO NUMBER / SWITCH TO / FREQUENCY stayed empty. Fix shipped 2026-12-01 exposed the scheme in the dropdown via FDH UNION, but the retrieval SP that runs after the user picks a scheme still joined only `FeedTransactions × FeedTransactionUccFolioView` and dropped folios that live only in FDH.
+
+### Root cause
+Two SPs at the "load selected STP/Intra allocation" step did INNER JOIN with a FeedTransactions-sourced subquery:
+- `GetClientTransactionSTPSwitchAllocationFeedById`
+- `GetClientTransactionIntraSwitchAllocationFeed`
+
+For 360 ONE Liquid folio 521709/IFLRG Riya held **4.347 units in FeedDailyHolding (as of 2026-12-04)** but **zero rows in FeedTransactions**. The INNER JOIN produced 0 rows → `GetSTPSwitchPortfolioAllocation` returned Data=null-ish → Angular left all dropdowns empty.
+
+### Fix (deployed live)
+Added a 3rd UNION arm to the inner subquery `f` in both SPs. New arm sources from `FeedDailyHolding`:
+- `FolioNumber = fdh.NewFolioNumber`, `ProductCode = fdh.ProductCode`
+- `BalanceUnits = fdh.Units`, `CurrentAmount = fdh.AUM`
+- `ExitFreeUnits = fdh.Units`, `ExitFreeCurrentAmount = fdh.AUM` (no cost basis → treat as all exit-load-free)
+- `ProfitLoss = 0`
+- Intra-Switch SP additionally: `ExitLoadUnits = 0`, `ExitLoadCurrentAmount = 0`
+
+Guards:
+- `fdh.Ucc IN (ClientAccounts for the transaction)` — same scoping rule as existing arm 1
+- `fdh.Units > 0` — current live holdings only
+- `fdh.AssetDate = latest per (Ucc, NewFolioNumber, ProductCode)` — avoid summing across all daily snapshots
+- `NOT EXISTS (SELECT 1 FROM FeedTransactions ft2 WHERE same folio+product AND BalanceUnits>0 AND ...)` — prevents double-counting any folio that is already returned by arm 1 or arm 2
+
+ALTER PROCEDURE applied via `_stp_feed_fdh_patch.js`. Before/after SQL at `/app/memory/sp-backups/2026-12-10-05-39-26-stp-intra-feed-fdh-union/`.
+
+### Verification
+Inner subquery for Riya's `ClientTransactionId=134099` now returns 18 folio rows (previously 17). Target row:
+```
+521709 / IFLRG  BU=4.347  AUM=9500.76
+```
+When she now picks "360 ONE LIQUID FUND" the folio 521709 will auto-populate along with available units ₹9,500.76, frequency options, and the recommended "switch to" scheme.
+
+### Rollback
+Load `.before.sql` from the backup dir, prefix with `CREATE OR ALTER PROCEDURE`, run against DB.
