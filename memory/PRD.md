@@ -3196,3 +3196,32 @@ When she now picks "360 ONE LIQUID FUND" the folio 521709 will auto-populate alo
 
 ### Rollback
 Load `.before.sql` from the backup dir, prefix with `CREATE OR ALTER PROCEDURE`, run against DB.
+
+---
+
+## 2026-12-10 — Riya STP UI end-to-end live verification
+
+Logged into kinntegra.co.in as Super Admin and opened `/transaction/stp-switch/portfolio/:txn/:alloc` for all 9 Riya source allocations under txn `134099` (UCC `KWPL000281`). All 9 pages auto-populated Folio Number, Available Units, Available Amount, Switch To and Frequency without manual input.
+
+Browser-captured results (final state after XHRs resolved):
+
+| # | Scheme | Folio | Available Units | Available Amount |
+|---|---|---|---|---|
+| 1 | 360 ONE Liquid (IFLRG) | 521709 | 4.347 | ₹9,500.76 |
+| 2 | Axis Liquid (128CFGP) | 910225809353 | 5.357 | ₹17,019.38 |
+| 3 | BOI Liquid (116LFRG) | 91013353585 | 2.863 | ₹9,408.62 |
+| 4 | Canara Liquid (101LISG) | 17773502194 | 6.447 | ₹22,121.78 |
+| 5 | DSP Liquidity (D52) | 11043497 | 2.680 | ₹10,902.31 |
+| 6 | Edelweiss Liquid (118ILSG) | 91046813574 | 2.497 | ₹9,110.94 |
+| 7 | ICICI Liquid (P1565) | 44055595 | 0.296 | ₹124.85 |
+| 8 | ITI Liquid (152LFGP) | 3108060446 | 3.384 | ₹5,005.38 |
+| 9 | Tata Liquid (TMONG) | 14717515 | 1.962 | ₹8,798.90 |
+
+Also smoke-tested all 18 Riya holdings at the SP level (scratch allocation rows inside a SQL transaction + rollback) through `GetClientTransactionSTPSwitchAllocationFeedById`. All 18 returned 1 row with correct units + amount + ExitFree + scheme name + ISIN.
+
+Review page not clicked through to avoid writing real Amount + Installments into Riya's live transaction. Auto-populate — the actual reported bug — is confirmed resolved end-to-end.
+
+### Why URLs look like hex strings
+Both `:transactionid` and `:allocationid` route params are passed through `cryptoEngine.ParamEncrypt(id, true)` before being placed in the URL and decrypted on the backend. When testing in the browser, raw IDs cause the SP to receive garbage and return 0 rows, which breaks the Angular template (`Cannot read properties of undefined (reading 'AllocationType')`). Encrypted IDs for Riya 134099:
+- txn `2b5835524b362f356357553d`
+- alloc 1159..1167 → `4d6c464b…`, `5339764f…`, `31624d56…`, `5a724b4c…`, `366331505a…`, `2b706558…`, `7469576e…`, `364e6f79…`, `4743646252…`
