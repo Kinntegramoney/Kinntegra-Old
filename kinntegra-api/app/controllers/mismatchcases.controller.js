@@ -659,11 +659,23 @@ exports.UpdateFeedTransactionUccFolioFamilyTag = async (req, res) => {
             }
 
             var existingAccount = await getClientAccountHoldingPattern(cryptoEngine.ParamDecrypt(ClientId, true), FirstHolderKycProfileId, SecondHolderKycProfileId, ThirdHolderKycProfileId, Nominee1FamilyId, Nominee2FamilyId, Nominee3FamilyId);
+            // Guard: when feed record is a minor, only tag folios whose FirstHolderName matches this minor's name.
+            // Siblings sharing a guardian PAN would otherwise get cross-tagged to one UCC.
+            var isMinorTag = (feedData.TaxStatus && (
+                feedData.TaxStatus.toLowerCase() == 'on behalf of minor'
+                || feedData.TaxStatus.toLowerCase() == 'nri child'
+                || feedData.TaxStatus.toLowerCase() == 'nri - minor'
+            ));
+            var expectedFirstHolderName = (feedData.FirstHolderName || '').trim().toLowerCase();
             if (existingAccount != null) {
                 let feedFolios = JSON.parse(feedData.FolioLists);
                 for (let f = 0; f < feedFolios.length; f++) {
                     let uccFeeds = await getFeedTransactionUccFolioByNumberFund(feedFolios[f].FolioNumber, feedFolios[f].FundDescription);
                     for (let k = 0; k < uccFeeds.length; k++) {
+                        if (isMinorTag && expectedFirstHolderName !== '' && (uccFeeds[k].FirstHolderName || '').trim().toLowerCase() !== expectedFirstHolderName) {
+                            console.log('FamilyTag skip minor mismatch: feedId=' + uccFeeds[k].Id + ' folio=' + uccFeeds[k].FolioNumber + ' feedFH="' + (uccFeeds[k].FirstHolderName || '') + '" expected="' + feedData.FirstHolderName + '"');
+                            continue;
+                        }
                         await saveFeedUcc(uccFeeds[k].Id, existingAccount.UCC);
                     }
                 }
@@ -690,6 +702,10 @@ exports.UpdateFeedTransactionUccFolioFamilyTag = async (req, res) => {
                     for (let f = 0; f < feedFolios.length; f++) {
                         let uccFeeds = await getFeedTransactionUccFolioByNumberFund(feedFolios[f].FolioNumber, feedFolios[f].FundDescription);
                         for (let k = 0; k < uccFeeds.length; k++) {
+                            if (isMinorTag && expectedFirstHolderName !== '' && (uccFeeds[k].FirstHolderName || '').trim().toLowerCase() !== expectedFirstHolderName) {
+                                console.log('FamilyTag skip minor mismatch: feedId=' + uccFeeds[k].Id + ' folio=' + uccFeeds[k].FolioNumber + ' feedFH="' + (uccFeeds[k].FirstHolderName || '') + '" expected="' + feedData.FirstHolderName + '"');
+                                continue;
+                            }
                             await saveFeedUcc(uccFeeds[k].Id, clientAccount.UCC);
                         }
                     }

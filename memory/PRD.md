@@ -3119,3 +3119,42 @@ This is an instance of the "709 ambiguous PAN→UCC" bucket called out on 2026-1
 2. The auto-tagger / `UpdateFeedTransactionUccFolioBSEUcc` path should be extended to apply this rule.
 
 Other families on the book with the same structural risk (same guardian, multiple minors) should be swept next.
+
+## 2026-12-04 — Auto-tagger hardened for minor accounts sharing a guardian PAN
+
+### Problem
+`UpdateFeedTransactionUccFolioFamilyTag` (`mismatchcases.controller.js:246`) looped over `feedData.FolioLists` and called `saveFeedUcc(uccFeeds[k].Id, UCC)` for every feed row returned by `getFeedTransactionUccFolioByNumberFund`. When two minor accounts shared the same guardian PAN (the Fernandes case: Hyza KWPL000316 + Hazlan KWPL000317 both under guardian AAKPF6716A), `getClientAccountHoldingPattern` happily returned one ClientAccount, and all folios — including the siblings' — got tagged to the same UCC.
+
+### Fix (deployed live)
+At both `saveFeedUcc` call sites (lines 667 and 693 pre-patch, 679 and 710 post-patch), added a minor-aware guard:
+
+```js
+var isMinorTag = (feedData.TaxStatus && (
+    feedData.TaxStatus.toLowerCase() == 'on behalf of minor'
+    || feedData.TaxStatus.toLowerCase() == 'nri child'
+    || feedData.TaxStatus.toLowerCase() == 'nri - minor'
+));
+var expectedFirstHolderName = (feedData.FirstHolderName || '').trim().toLowerCase();
+// before each saveFeedUcc call:
+if (isMinorTag && expectedFirstHolderName !== '' && (uccFeeds[k].FirstHolderName || '').trim().toLowerCase() !== expectedFirstHolderName) {
+    console.log('FamilyTag skip minor mismatch: feedId=' + ... + ' expected="' + feedData.FirstHolderName + '"');
+    continue;
+}
+await saveFeedUcc(uccFeeds[k].Id, <UCC>);
+```
+
+Semantics:
+- Non-minor tax statuses are unchanged (PAN disambiguates them already).
+- For minor records, a feed-row whose `FirstHolderName` doesn't match the specific minor being tagged is **skipped and logged** (visible in Kudu docker log as `FamilyTag skip minor mismatch: ...`).
+- The ops team will see skip rows in the log instead of silent cross-tagging — those feeds then show up as still-untagged on the "UCC not tag" mismatch screen, where the operator can tag the correct minor manually.
+
+Deployed to `kinntegraapi` via Kudu VFS PUT (HTTP 204). Hot reload picked it up; `/api/appscheduler/feedstatus` returned 200 post-deploy.
+
+### Verification
+- `node --check` passed before upload.
+- GET of the live file via Kudu confirms the guard lines are present at the correct line numbers (664, 675-676, 705-706).
+- Existing data fix from the Fernandes case (8 Hazlan folios moved to KWPL000317) stands; this patch prevents recurrence on new ingests and on future family-tag UI actions.
+
+### Follow-up candidates
+- `UpdateFeedTransactionUccFolioOther` and `ReconcileFeedTransactionUccFolioFromBSE` can read the same guard if they're ever extended to auto-tag. Today they only mark-for-review / re-tag mismatched BSE UCCs, so no change needed now.
+- The 709 ambiguous rows previously identified are now safer to sweep in bulk, because this patch stops any new sibling cross-tags from being written.
