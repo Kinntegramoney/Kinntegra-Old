@@ -1,0 +1,66 @@
+[
+  {
+    "Id": "41693",
+    "NewFolioNumber": "11204084",
+    "FolioNumber": "11204084/91",
+    "ProductCode": "D13",
+    "FirstHolderName": "Hazlan Affle E Fernandes",
+    "Ucc": "KWPL000316"
+  },
+  {
+    "Id": "41700",
+    "NewFolioNumber": "526296",
+    "FolioNumber": "526296/78",
+    "ProductCode": "IFIFCRG",
+    "FirstHolderName": "Hazlan Affle E Fernandes",
+    "Ucc": "KWPL000316"
+  },
+  {
+    "Id": "41710",
+    "NewFolioNumber": "14868585",
+    "FolioNumber": "14868585/83",
+    "ProductCode": "TING",
+    "FirstHolderName": "Hazlan Affle E Fernandes",
+    "Ucc": "KWPL000316"
+  },
+  {
+    "Id": "41725",
+    "NewFolioNumber": "45014431",
+    "FolioNumber": "45014431/10",
+    "ProductCode": "PAVAP",
+    "FirstHolderName": "Hazlan Affle E Fernandes",
+    "Ucc": "KWPL000316"
+  },
+  {
+    "Id": "43009",
+    "NewFolioNumber": "11659320",
+    "FolioNumber": "11659320/46",
+    "ProductCode": "D13",
+    "FirstHolderName": "Hazlan Affle E Fernandes",
+    "Ucc": "KWPL000316"
+  },
+  {
+    "Id": "43010",
+    "NewFolioNumber": "542406",
+    "FolioNumber": "542406/54",
+    "ProductCode": "IFIFCRG",
+    "FirstHolderName": "Hazlan Affle E Fernandes",
+    "Ucc": "KWPL000316"
+  },
+  {
+    "Id": "43012",
+    "NewFolioNumber": "47418426",
+    "FolioNumber": "47418426/72",
+    "ProductCode": "PAVAP",
+    "FirstHolderName": "Hazlan Affle E Fernandes",
+    "Ucc": "KWPL000316"
+  },
+  {
+    "Id": "43013",
+    "NewFolioNumber": "15231138",
+    "FolioNumber": "15231138/85",
+    "ProductCode": "TING",
+    "FirstHolderName": "Hazlan Affle E Fernandes",
+    "Ucc": "KWPL000316"
+  }
+]

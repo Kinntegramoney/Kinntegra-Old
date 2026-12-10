@@ -3091,3 +3091,31 @@ Backup JSON of pre-state at `/app/memory/sp-backups/2026-12-04-07-29-12-ucc-tag-
 
 ### Rollback
 Load `before.json`, UPDATE back to empty Ucc. Same 152 FDH rows can be reverted via a matching WHERE clause.
+
+## 2026-12-04 — Fernandes minor accounts UCC split (Hyza vs Hazlan)
+
+### Reported
+Two minor accounts share guardian Horateo Antonio Viegas E Fernandes (PAN AAKPF6716A):
+- UCC KWPL000316 — Hyza Affle E Fernandes
+- UCC KWPL000317 — Hazlan Affle E Fernandes
+
+User reported folios in transaction module wrongly reflected.
+
+### Root cause
+Auto-tagger matched folios by guardian PAN alone, routed every Fernandes folio to the first ClientAccount it found with that PAN as a holder (KWPL000316). 8 of Hazlan's 11 folios landed under Hyza's UCC.
+
+### Fix
+Used `FirstHolderName LIKE 'Hazlan%'` to disambiguate. Moved 8 FeedTransactionUccFolio rows + 73 FeedDailyHolding snapshots from KWPL000316 → KWPL000317.
+
+Post-fix layout:
+- KWPL000316 (Hyza): 8 folios, all first-holder Hyza
+- KWPL000317 (Hazlan): 11 folios, all first-holder Hazlan
+
+Backup JSON at `/app/memory/sp-backups/<ts>-fernandes-ucc-split/before.json`.
+
+### Broader pattern / follow-up
+This is an instance of the "709 ambiguous PAN→UCC" bucket called out on 2026-12-04. The right permanent fix for minor-account families is:
+1. If ClientAccount is `AccountTypeId = Minor` AND two accounts share the same guardian PAN, the disambiguator for tagging must be `FirstHolderName` (minor's name), not the guardian's PAN.
+2. The auto-tagger / `UpdateFeedTransactionUccFolioBSEUcc` path should be extended to apply this rule.
+
+Other families on the book with the same structural risk (same guardian, multiple minors) should be swept next.
