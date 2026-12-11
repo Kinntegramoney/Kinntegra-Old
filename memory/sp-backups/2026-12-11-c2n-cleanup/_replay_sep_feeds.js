@@ -18,10 +18,18 @@ const feed = require('./app/controllers/feed.controller.js');
 const { saveCamsWbr2Record, saveFeedTransaction } = feed.__replayInternal__;
 const readKarvyMfsd201CsvFile = feed.__replayInternal__.readKarvyMfsd201CsvFile;
 
-const WBR2 = '/tmp/sep-replay/wbr2.dbf';
-const MFSD201 = '/tmp/sep-replay/mfsd201.csv';
+const WBR2 = '/app/kinntegra-api/public/downloads/replay-sep-2026/wbr2.dbf';
+const MFSD201 = '/app/kinntegra-api/public/downloads/replay-sep-2026/mfsd201.csv';
 const LOG = '/tmp/sep-replay/replay.log';
+const RESUME_FROM = parseInt(process.env.RESUME_FROM || '0', 10);
+const SKIP_WBR2 = process.env.SKIP_WBR2 === '1';
+const SKIP_MFSD201 = process.env.SKIP_MFSD201 === '1';
+const SKIP_PRT_UPDATE = process.env.SKIP_PRT_UPDATE === '1';
 const fs = require('fs');
+
+// Keep node alive on any transient error instead of silently exiting.
+process.on('uncaughtException', (err) => log('uncaughtException: ' + (err && err.stack || err)));
+process.on('unhandledRejection', (reason) => log('unhandledRejection: ' + (reason && reason.stack || reason)));
 
 function log(msg) {
     const line = `[${new Date().toISOString()}] ${msg}`;
@@ -44,10 +52,10 @@ async function replayWbr2() {
         if (row.TRADDATE && row.TRADDATE instanceof Date && row.TRADDATE < cutoff) { skipOld++; continue; }
         kept.push(row);
     }
-    log(`WBR2 scan done. total=${seen}, skipOld=${skipOld}, toProcess=${kept.length}`);
+    log(`WBR2 scan done. total=${seen}, skipOld=${skipOld}, toProcess=${kept.length}, resumeFrom=${RESUME_FROM}`);
 
-    let okSave = 0, okFt = 0, errSave = 0, errFt = 0, processed = 0;
-    for (let b = 0; b < kept.length; b += CONCURRENCY) {
+    let okSave = 0, okFt = 0, errSave = 0, errFt = 0, processed = RESUME_FROM;
+    for (let b = RESUME_FROM; b < kept.length; b += CONCURRENCY) {
         const slice = kept.slice(b, b + CONCURRENCY);
         await Promise.all(slice.map(async (row) => {
             let traddate = null, postdate = null, rep_date = null, ticob_post = null, sys_regn_d = null, ca_initiat = null;
@@ -146,20 +154,22 @@ async function replayMfsd201() {
 
 (async () => {
     try { fs.writeFileSync(LOG, ''); } catch (_) {}
-    try {
-        await replayWbr2();
-    } catch (e) { log('FATAL WBR2: ' + (e.message || e)); }
-    try {
-        await replayMfsd201();
-    } catch (e) { log('FATAL MFSD201: ' + (e.message || e)); }
+    if (!SKIP_WBR2) {
+        try { await replayWbr2(); } catch (e) { log('FATAL WBR2: ' + (e.message || e)); }
+    } else { log('WBR2 skipped (SKIP_WBR2=1)'); }
+    if (!SKIP_MFSD201) {
+        try { await replayMfsd201(); } catch (e) { log('FATAL MFSD201: ' + (e.message || e)); }
+    } else { log('MFSD201 skipped (SKIP_MFSD201=1)'); }
 
-    log('=== POST-INGEST: updateFeedTransactionsPurchaseRedemptionType ===');
-    try {
-        const pool = await sql.connect({ user: cfg.USERNAME, password: cfg.PASSWORD, server: cfg.SERVER, database: cfg.DATABASE, options: { encrypt: true }, requestTimeout: 1800000 });
-        await pool.request().execute('UpdateFeedTransactionsPurchaseRedemptionType');
-        await pool.close();
-        log('UpdateFeedTransactionsPurchaseRedemptionType -> OK');
-    } catch (e) { log('PRT update err: ' + (e.message || e)); }
+    if (!SKIP_PRT_UPDATE) {
+        log('=== POST-INGEST: updateFeedTransactionsPurchaseRedemptionType ===');
+        try {
+            const pool = await sql.connect({ user: cfg.USERNAME, password: cfg.PASSWORD, server: cfg.SERVER, database: cfg.DATABASE, options: { encrypt: true }, requestTimeout: 1800000 });
+            await pool.request().execute('UpdateFeedTransactionsPurchaseRedemptionType');
+            await pool.close();
+            log('UpdateFeedTransactionsPurchaseRedemptionType -> OK');
+        } catch (e) { log('PRT update err: ' + (e.message || e)); }
+    } else { log('PRT update skipped (SKIP_PRT_UPDATE=1)'); }
 
     log('=== DONE ===');
     process.exit(0);

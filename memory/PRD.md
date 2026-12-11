@@ -3249,3 +3249,40 @@ Scripts + README at `/app/memory/sp-backups/2026-12-11-riya-icici-dec3-replay/`.
 - Sum of `BalanceUnits` for `44055595/P1565` = **19.756** ✓
 - `GetClientTransactionSTPSwitchAllocationFeedById` for Alloc 1165: `AvailableUnits=19.756`, `AvailableAmount=₹8,333.38`, `ExitFreeUnits=0.296` (April 14 lot only; Dec 3 lot still within the 7-day exit-load window — correct).
 - Live `/api/transaction/getstpswitchportfolioallocation/.../..` returns matching values. HTTP 200.
+
+---
+
+## 2026-12-11 — C2-N- phantom cleanup across 1,050 clients
+
+### Symptom
+Bina Ayush Boatwalla (UCC KBS0000178) Kotak Credit Risk folio 6963738/K190: sell portal showed ₹36,755 available, real CAMS balance ₹11,665. BSE SWP registration was auto-converted to "Flexi SWP" (because 1 installment < min 6 required by Kotak) so no BSE Registration ID — scheduled as internal SellSchedule Id=1581 for 25/12/2026.
+
+### Root cause
+The one-time manual CAMS WBR2 replay I built in October (feed.controller.js `ProcessCamsWbr2Manual`) inserts FeedTransactions rows with URN prefix `C2-N-` and leaves `PurchaseRedemptionType=''`. The sell/SWP portal's sign logic treats empty PRT as positive (purchase), so each phantom row inflated balance by its Units. Impact: 17,018 phantom rows across 1,050 clients. Bina's Sep 25 SWP redemption (779.789 units) existed only as a C2-N- empty-PRT row, so her sell-side arithmetic missed one redemption.
+
+### Fix
+Backed up every C2-N- row, then ingested the user-supplied CAMS WBR2 Sep-Dec file via the DAILY `C-N-` path (19,640 rows post-2026-09-01), ran `UpdateFeedTransactionsPurchaseRedemptionType` once to classify, then dedup-DELETE the duplicates and UPDATE-to-inert the FIFO-linked ones.
+
+| Step | Count |
+|---|---|
+| Phantom rows backed up | 17,018 (+ 21,793 all C2-N- in v2 backup) |
+| C-N-R duplicates DELETED | 4,169 |
+| C-N-P duplicates DELETED | 12,840 |
+| FIFO-linked duplicates UPDATED to inert (Units=0) | 1,028 |
+| Empty-PRT rows remaining after cleanup | **9** (all Units=0) |
+| Clients still affected | **3** (orphans, zero-impact) |
+
+### Verification
+- Bina Kotak K190 net Units: **363.073** (matches CAMS truth of 363.073 units / ₹11,665).
+- Global empty-PRT phantoms: 17,018 → **9 harmless** (Units=0).
+
+### Audit + rollback
+- Backup tables: `FeedTransactions_Backup_20261211`, `FeedTransactions_Backup_20261211_v2`
+- Scripts + README + source files: `/app/memory/sp-backups/2026-12-11-c2n-cleanup/`
+- Rollback SQL documented inside the README
+
+### Known residual work
+1. **KFin MFSD201 CSV** (16,057 rows) — replay paused because many rows have invalid `Report Date` / `Transaction Date` strings that fail SP datetime param. Needs a lenient date-sanitiser pass before rerun. Not blocking Bina's fix (her folio is CAMS, not KFin).
+2. **Sell/SWP portal SP** — still treats empty PRT as positive units. Should be hardened to treat empty PRT as unknown (defense-in-depth against future phantom rows).
+3. **Flexi SWP UI label** — Registration ID column shows 0 for Flexi SWPs; should show `Flexi-<scheduleId>` to distinguish from a failed BSE registration.
+4. **Bina SellSchedule Id=1581** — pending ₹24,900 redemption for 25/12/2026 against a folio with only ₹11,665 real balance. Awaiting user decision: cancel, reduce, or let BSE reject.
