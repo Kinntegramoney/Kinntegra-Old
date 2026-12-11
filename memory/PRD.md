@@ -3225,3 +3225,27 @@ Review page not clicked through to avoid writing real Amount + Installments into
 Both `:transactionid` and `:allocationid` route params are passed through `cryptoEngine.ParamEncrypt(id, true)` before being placed in the URL and decrypted on the backend. When testing in the browser, raw IDs cause the SP to receive garbage and return 0 rows, which breaks the Angular template (`Cannot read properties of undefined (reading 'AllocationType')`). Encrypted IDs for Riya 134099:
 - txn `2b5835524b362f356357553d`
 - alloc 1159..1167 → `4d6c464b…`, `5339764f…`, `31624d56…`, `5a724b4c…`, `366331505a…`, `2b706558…`, `7469576e…`, `364e6f79…`, `4743646252…`
+
+---
+
+## 2026-12-11 — Riya ICICI Liquid (P1565) folio 44055595/80 — missing Dec 3 purchase replay
+
+### Symptom
+UI showed 0.296 units / ₹124.86 for the ICICI Liquid STP source scheme. CAMS statement from inception (user-uploaded .dbf) shows the correct current balance is **19.756 units** (Fresh Purchase +66.628 on Apr 14 → 27 SIP switch-outs to Aggressive Hybrid totalling −66.332 → Additional Purchase +19.460 on Dec 3).
+
+### Root cause
+`FeedDailyHolding` AssetDate=2026-12-04 held the correct 19.756 units (so CAMS WBR9 was received), but `FeedTransactions` was missing the Dec 3 row (URN `1742032735`). The CAMS WBR2 daily feed carrying that transaction never arrived into our mailbox, so the Dec 3 row was never ingested into FeedCamsWbr2 → never propagated to FeedTransactions. The STP retrieval SP sums BalanceUnits across FeedTransactions (because FT rows exist for this folio, the FDH UNION arm is skipped by the NOT EXISTS guard), so the net stayed at 0.296.
+
+### Fix (one-time data correction on live Azure SQL)
+1. Inserted raw row into `FeedCamsWbr2` via SP `InsertFeedCamsWbr2` using the uploaded .dbf (URN `C-N-1742032735-3243365090-47064377100`).
+2. Seeded `TransactionTypeCams` with (PEE1019, 'Additional Purchase', 'Buy', 'P') — required because the (type,nature) pair hadn't been seen before.
+3. Inserted FT row via SP `InsertFeedTransactions` with the same URN.
+4. Set `PurchaseRedemptionType='P'` on the new FT row (direct targeted UPDATE on the URN; bypassed the expensive bulk procedure).
+5. Set `CurrentNAV=421.8152`, `CurrentNAVDate=2026-12-09`, `CurrentAmount=19.46 × 421.8152`, `ProfitLoss`, `ExitFreeCurrentAmount` so the row reflects today's valuation.
+
+Scripts + README at `/app/memory/sp-backups/2026-12-11-riya-icici-dec3-replay/`. Rollback SQL included.
+
+### Verification
+- Sum of `BalanceUnits` for `44055595/P1565` = **19.756** ✓
+- `GetClientTransactionSTPSwitchAllocationFeedById` for Alloc 1165: `AvailableUnits=19.756`, `AvailableAmount=₹8,333.38`, `ExitFreeUnits=0.296` (April 14 lot only; Dec 3 lot still within the 7-day exit-load window — correct).
+- Live `/api/transaction/getstpswitchportfolioallocation/.../..` returns matching values. HTTP 200.
