@@ -7929,3 +7929,12 @@ exports.ProcessKarvyMfsd211CsvManual = async (req, res, requestId) => {
     summary.Processed = true;
     return summary;
 };
+
+// TEMP 2026-12-11: expose internals for the one-time Sep-Dec replay script
+// using the DAILY C-/K- URN prefix (not the C2- manual one). Remove after use.
+module.exports.__replayInternal__ = {
+    get saveCamsWbr2Record() { return saveCamsWbr2Record; },
+    get saveFeedTransaction() { return saveFeedTransaction; },
+    get readKarvyMfsd201CsvFile() { return readKarvyMfsd201CsvFile; },
+    get readDataFile() { return readDataFile; }
+};
